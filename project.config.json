@@ -1,0 +1,12 @@
+{
+  "setting": {
+    "urlCheck": false,
+    "es6": true,
+    "postcss": false,
+    "minified": false,
+    "newFeature": true
+  },
+  "appid": "YOUR_DOUYIN_APPID",
+  "projectname": "hex-td-douyin",
+  "compileType": "game"
+}
