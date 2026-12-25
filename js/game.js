@@ -35,13 +35,13 @@ class HexTDGame {
   loadMeta() {
     const saved = ttAdapter.getStorage(META_KEY, null);
     this.meta = saved || {
-      stardust: 25,
-      diamonds: 60, // 新手送 60 钻可直接体验祈愿抽卡！
-      pityCount: 0, // 10 抽保底 SSR
+      stardust: 20,
+      diamonds: 30, // 刚好够 1 抽体验，想五连/十连抽 SSR 自然驱动看广与打 Boss！
+      pityCount: 0,
       unlockedMap: 0,
       selectedMap: 0,
-      unlockedSSR: [], // ['meteor_ssr', 'raiden_ssr']
-      cardRanks: {},   // towerId -> 突破等级 (每阶永久 +15% 伤害)
+      unlockedSSR: [],
+      cardRanks: {},
       talents: { start_gold: 0, global_atk: 0, base_hp: 0, hex_reroll: 0 },
     };
   }
@@ -65,9 +65,11 @@ class HexTDGame {
     this.kills = 0;
 
     const t = this.meta.talents;
-    this.hp = 20 + t.base_hp * 4;
+    this.hp = 18 + t.base_hp * 4;
     this.maxHp = this.hp;
-    this.gold = 15 + t.start_gold * 4;
+    this.gold = 12 + t.start_gold * 4;
+    this.adGoldUses = 3; // 每局限 3 次看广领紧急军费 +15 金币
+    this.adSsrUsed = false; // 每局限 1 次看广召唤临时 ★★ SSR 助战！
 
     this.hexes = [];
     this.mods = {
@@ -561,8 +563,8 @@ class HexTDGame {
     this.spawnTimer = 0.2;
 
     const w = this.wave;
-    const hpScale = this.map.difficulty * Math.pow(1.30, w - 1);
-    const count = 9 + w * 2;
+    const hpScale = this.map.difficulty * Math.pow(1.36, w - 1);
+    const count = 10 + w * 2;
 
     for (let i = 0; i < count; i++) {
       let arch = 'grunt';
@@ -1334,12 +1336,21 @@ class HexTDGame {
     $('modal-card').innerHTML = `
       <div class="m-kicker">VICTORY · 关卡突破</div>
       <div class="m-title">🎉 通关 ${this.map.name}</div>
-      <div class="m-sub">击溃 ${this.map.bossName}！获得 <strong style="color:#e08aff">+${rewardDust} 星尘 ✨</strong><br/>快去【🎰 抽卡】用 Boss 掉落的钻石祈愿 SSR 传说武器！</div>
+      <div class="m-sub">击溃 ${this.map.bossName}！获得 <strong style="color:#e08aff">+${rewardDust} 星尘 ✨</strong> 与 Boss 钻石！</div>
       <div class="cta-row">
-        <button class="cta-gold" id="btn-go-gacha">🎰 去抽卡 (💎${this.meta.diamonds})</button>
+        <button class="cta-gold" id="btn-double-win">🎬 双倍星尘+💎25</button>
         <button class="cta-primary" id="btn-next-map">${this.map.id + 1 < MAPS.length ? '挑战下一关' : '再战本关'}</button>
       </div>`;
-    $('btn-go-gacha').addEventListener('click', () => this.openGachaModal());
+    $('btn-double-win').addEventListener('click', () => {
+      ttAdapter.showRewardedAd(() => {
+        this.meta.stardust += rewardDust;
+        this.meta.diamonds += 25;
+        this.saveMeta(); sfx.merge();
+        $('btn-double-win').disabled = true;
+        $('btn-double-win').textContent = '✅ 已双倍领取';
+        this.syncUI();
+      });
+    });
     $('btn-next-map').addEventListener('click', () => {
       $('modal-layer').classList.add('hidden'); this.paused = false;
       this.startMap(Math.min(MAPS.length - 1, this.map.id + 1));
@@ -1464,8 +1475,12 @@ class HexTDGame {
     $('hud-wave').textContent = `${this.wave}/${this.maxWaves}`;
     $('hud-stardust').textContent = String(this.meta.stardust);
     $('reroll-cost').textContent = `${this.mods.rerollCost}🪙`;
-    $('btn-wave').textContent = this.inWave ? `⚔ 第 ${this.wave} 波激战中` : `⚔ 开始第 ${this.wave} 波`;
+    $('btn-wave').textContent = this.inWave ? `⚔ 第${this.wave}波` : `⚔ 开第${this.wave}波`;
     $('btn-wave').disabled = this.inWave;
+    $('btn-ad-gold').disabled = this.adGoldUses <= 0;
+    $('btn-ad-gold').textContent = this.adGoldUses > 0 ? `🎬+15🪙(${this.adGoldUses})` : '军费已领';
+    $('btn-ad-ssr').disabled = this.adSsrUsed;
+    $('btn-ad-ssr').textContent = this.adSsrUsed ? '已召唤SSR' : '🎬试用SSR';
     $('place-hint').classList.toggle('hidden', this.selectedShopIdx === null);
 
     const syns = this.getSynergyCounts();
@@ -1545,6 +1560,41 @@ class HexTDGame {
     });
 
     $('btn-reroll').addEventListener('click', () => this.rollShop(false));
+    $('btn-ad-gold').addEventListener('click', () => {
+      if (this.adGoldUses <= 0) return;
+      ttAdapter.showRewardedAd(() => {
+        this.adGoldUses -= 1;
+        this.gold += 15;
+        sfx.coin();
+        this.addFloater(this.w / 2, this.h * 0.45, '🎬 紧急军费 +15🪙!', '#ffd466');
+        this.syncUI();
+      });
+    });
+    $('btn-ad-ssr').addEventListener('click', () => {
+      if (this.adSsrUsed) return;
+      // 找一个空高台格子免费召唤随机 ★★ SSR 传说塔！
+      const empties = [];
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          if (!this.pathSet.has(`${c},${r}`) && !this.towers.some(t => t.col === c && t.row === r)) empties.push({ c, r });
+        }
+      }
+      if (empties.length === 0) { this.addFloater(this.w / 2, this.h / 2, '高台已满，先腾出 1 格！', '#ff4d6d'); return; }
+      ttAdapter.showRewardedAd(() => {
+        this.adSsrUsed = true;
+        const ssrs = TOWERS.filter(t => t.rarity === 'SSR');
+        const pick = ssrs[Math.floor(Math.random() * ssrs.length)];
+        const spot = empties[Math.floor(empties.length / 2)];
+        this.towers.push({
+          uid: `tw_${uidSeq++}`, defId: pick.id, col: spot.c, row: spot.r, star: 2,
+          cd: 0.1, frozen: 0, angle: 0, recoil: 0, rampTarget: null, rampStacks: 0, totalDmg: 0,
+        });
+        const pos = this.cellCenter(spot.c, spot.r);
+        this.spawnParticles(pos.x, pos.y, '#ffd466', 36, 240);
+        this.addFloater(pos.x, pos.y - 24, `✨ 召唤 ★★ ${pick.name}!`, '#ffd466');
+        sfx.merge(); this.syncUI();
+      });
+    });
     $('btn-wave').addEventListener('click', () => this.startWave());
     $('btn-menu').addEventListener('click', () => this.openMapModal());
     $('btn-talents').addEventListener('click', () => this.openTalentModal());

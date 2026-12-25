@@ -6,7 +6,7 @@ export const ROWS = 9;
 // 6 大主题关卡（各自独立路径、地貌主题色、专属机制大 Boss）
 export const MAPS = [
   {
-    id: 0, name: '第1关 · 星辉峡谷', short: '第1关', difficulty: 1.18, theme: 'arcane',
+    id: 0, name: '第1关 · 星辉峡谷', short: '第1关', difficulty: 1.48, theme: 'arcane',
     bossName: '熔岩巨像', bossKind: 'boss_lava', bossSkill: 'shield', diamondDrop: 55,
     bossDesc: '周期开启厚重熔岩护盾（克星：磁暴轨道炮 / 冰雷超导）',
     path: [
@@ -15,7 +15,7 @@ export const MAPS = [
     ],
   },
   {
-    id: 1, name: '第2关 · 永冻圣殿', short: '第2关', difficulty: 1.65, theme: 'frost',
+    id: 1, name: '第2关 · 永冻圣殿', short: '第2关', difficulty: 2.10, theme: 'frost',
     bossName: '霜影领主', bossKind: 'boss_frost', bossSkill: 'freeze_tower', diamondDrop: 70,
     bossDesc: '周期冰封最高输出塔 3 秒并短程加速（克星：超载击退 / 多核）',
     path: [
@@ -24,7 +24,7 @@ export const MAPS = [
     ],
   },
   {
-    id: 2, name: '第3关 · 虚空回廊', short: '第3关', difficulty: 2.25, theme: 'void',
+    id: 2, name: '第3关 · 虚空回廊', short: '第3关', difficulty: 2.90, theme: 'void',
     bossName: '虚空吞噬者', bossKind: 'boss_void', bossSkill: 'split_heal', diamondDrop: 85,
     bossDesc: '高速回血，半血裂变分身潮（克星：烈焰禁疗 + 燃烧剧爆）',
     path: [
@@ -34,7 +34,7 @@ export const MAPS = [
     ],
   },
   {
-    id: 3, name: '第4关 · 雷鸣裂谷', short: '第4关', difficulty: 2.95, theme: 'storm',
+    id: 3, name: '第4关 · 雷鸣裂谷', short: '第4关', difficulty: 3.85, theme: 'storm',
     bossName: '雷霆泰坦', bossKind: 'boss_storm', bossSkill: 'emp_dash', diamondDrop: 105,
     bossDesc: '周期麻痹 2 座防御塔并高速雷闪冲锋（克星：量子时空回溯 / 冰冻）',
     path: [
@@ -43,7 +43,7 @@ export const MAPS = [
     ],
   },
   {
-    id: 4, name: '第5关 · 瘟疫沼泽', short: '第5关', difficulty: 3.75, theme: 'swamp',
+    id: 4, name: '第5关 · 瘟疫沼泽', short: '第5关', difficulty: 5.0, theme: 'swamp',
     bossName: '瘟疫母皇', bossKind: 'boss_swamp', bossSkill: 'brood_regen', diamondDrop: 125,
     bossDesc: '每 5 秒孵化裂变史莱姆 + 强力回血（克星：烈日裁决禁疗 + 星陨清场）',
     path: [
@@ -52,7 +52,7 @@ export const MAPS = [
     ],
   },
   {
-    id: 5, name: '第6关 · 终焉王座', short: '第6关', difficulty: 4.8, theme: 'throne',
+    id: 5, name: '第6关 · 终焉王座', short: '第6关', difficulty: 6.4, theme: 'throne',
     bossName: '混沌创世神', bossKind: 'boss_chaos', bossSkill: 'omni_boss', diamondDrop: 180,
     bossDesc: '终极全能 Boss：轮流释放护盾、冰封、回血与裂变潮！检验 SSR 满配上限',
     path: [
