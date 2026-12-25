@@ -3,34 +3,37 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>海克斯防线 · HEX TD（内测试玩版 v0.9）</title>
+  <title>元素海克斯防线 · v1.0 内测版</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <!-- 抖音小游戏标准竖屏 9:16 画框 -->
   <div class="phone-shell">
-    <!-- 顶部状态栏 -->
+    <!-- 顶部奥术鎏金状态栏 -->
     <header class="top-bar">
       <div class="top-left">
         <button class="pill-btn" id="btn-menu">🗺 <span id="hud-map">第1关</span></button>
-        <div class="stat-pill wave">波次 <strong id="hud-wave">1/10</strong></div>
-        <span class="beta-tag">内测</span>
+        <div class="stat-pill wave">波 <strong id="hud-wave">1/10</strong></div>
       </div>
       <div class="top-right">
         <div class="stat-pill hp">❤ <strong id="hud-hp">20</strong></div>
         <div class="stat-pill gold">🪙 <strong id="hud-gold">16</strong> <span class="interest" id="hud-interest">+1</span></div>
+        <div class="stat-pill dia" id="btn-gacha-top" title="Boss 掉落钻石 · 点击祈愿抽卡">💎 <strong id="hud-diamonds">60</strong></div>
         <button class="icon-btn" id="btn-speed">1×</button>
         <button class="icon-btn" id="btn-mute">🔊</button>
       </div>
     </header>
 
-    <!-- 羁绊 & 已选海克斯紧凑条 -->
+    <!-- 羁绊 + 已选海克斯 + 快捷图鉴/抽卡入口 -->
     <section class="syn-hex-bar">
       <div class="syn-row" id="syn-row"></div>
-      <div class="hex-row" id="hex-row"></div>
+      <div class="right-mini">
+        <div class="hex-row" id="hex-row"></div>
+        <button class="mini-chip codex" id="btn-codex">📖图鉴</button>
+        <button class="mini-chip gacha" id="btn-gacha">🎰抽卡</button>
+      </div>
     </section>
 
-    <!-- Boss 血条（仅精英/Boss波显示） -->
+    <!-- Boss 血条 -->
     <div id="boss-bar-wrap" class="boss-bar-wrap hidden">
       <div class="boss-meta">
         <span id="boss-name">🔥 熔岩巨像</span>
@@ -39,11 +42,10 @@
       <div class="boss-track"><div id="boss-fill" class="boss-fill" style="width:100%"></div></div>
     </div>
 
-    <!-- 中央塔防战场 Canvas -->
+    <!-- 中央塔防战场 -->
     <main class="arena-box">
       <canvas id="td-canvas"></canvas>
-      <div id="place-hint" class="place-hint hidden">点击绿色高台格子部署防御塔（或点已建塔查看/出售）</div>
-      <!-- 选中防御塔浮动操作条 -->
+      <div id="place-hint" class="place-hint hidden">点击发光奥术石台部署防御塔（或点已建塔查看/出售）</div>
       <div id="tower-popover" class="tower-popover hidden"></div>
     </main>
 
@@ -57,7 +59,7 @@
       </div>
     </footer>
 
-    <!-- 全能模态遮罩（海克斯三选一 / 选关 / 天赋树 / 结算） -->
+    <!-- 全能弹窗层（海克斯 / 抽卡 / 图鉴 / 选关 / 天赋 / 结算） -->
     <div id="modal-layer" class="modal-layer hidden">
       <div id="modal-card" class="modal-card"></div>
     </div>

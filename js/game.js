@@ -1,10 +1,10 @@
-// 《海克斯防线》v2 核心引擎（7类特性怪物 + 克制专精 + 8种专属武器特效 + 裂变/破盾/反隐/禁疗 + 云顶海克斯）
-import { COLS, ROWS, MAPS, SYNERGIES, TOWERS, MONSTER_ARCHETYPES, HEX_AUGMENTS, META_TALENTS, getTowerDef } from './data.js';
+// 《元素海克斯防线 v1.0》核心引擎：6大原神元素反应 + 10把个性武器(含SSR) + Boss掉钻抽卡 + 武器/怪物图鉴
+import { COLS, ROWS, MAPS, SYNERGIES, REACTIONS, TOWERS, MONSTER_ARCHETYPES, HEX_AUGMENTS, META_TALENTS, getTowerDef } from './data.js';
 import { renderArena } from './renderer.js';
 import { ttAdapter } from './tt-adapter.js';
 import { sfx } from './audio.js';
 
-const META_KEY = 'hex_td_meta_v1';
+const META_KEY = 'hex_td_meta_v2';
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const rand = (lo, hi) => lo + Math.random() * (hi - lo);
@@ -30,12 +30,18 @@ class HexTDGame {
     this.startMap(this.meta.selectedMap || 0);
   }
 
+  // ===== 局外永久成长 + 钻石 + 抽卡解锁与升阶 =====
+
   loadMeta() {
     const saved = ttAdapter.getStorage(META_KEY, null);
     this.meta = saved || {
       stardust: 25,
+      diamonds: 60, // 新手送 60 钻可直接体验祈愿抽卡！
+      pityCount: 0, // 10 抽保底 SSR
       unlockedMap: 0,
       selectedMap: 0,
+      unlockedSSR: [], // ['meteor_ssr', 'raiden_ssr']
+      cardRanks: {},   // towerId -> 突破等级 (每阶永久 +15% 伤害)
       talents: { start_gold: 0, global_atk: 0, base_hp: 0, hex_reroll: 0 },
     };
   }
@@ -61,7 +67,7 @@ class HexTDGame {
     const t = this.meta.talents;
     this.hp = 20 + t.base_hp * 4;
     this.maxHp = this.hp;
-    this.gold = 14 + t.start_gold * 4;
+    this.gold = 15 + t.start_gold * 4;
 
     this.hexes = [];
     this.mods = {
@@ -70,9 +76,10 @@ class HexTDGame {
       freeRerollChance: 0,
       globalAtk: t.global_atk * 0.08,
       globalRate: 0,
-      meltMult: 1.65,
-      superconductVuln: 0.35,
-      toxBlastMult: 1.5,
+      meltMult: 2.2,
+      superconductVuln: 0.40,
+      overloadBoost: 1.0,
+      toxBlastMult: 1.65,
       extraChains: 0,
       boltStun: false,
       executePct: 0,
@@ -145,17 +152,19 @@ class HexTDGame {
 
     if (this.mods.starLord) {
       if (tw.star === 2) starAtk *= 1.4;
-      if (tw.star === 3) { starAtk *= 2.1; crit += 0.40; }
+      if (tw.star === 3) { starAtk *= 2.15; crit += 0.40; }
     }
 
-    let atkMult = 1 + this.mods.globalAtk;
+    // 抽卡重复突破升阶：每阶永久 +15% 伤害！
+    const cardRank = this.meta.cardRanks[tw.defId] || 0;
+    let atkMult = (1 + this.mods.globalAtk) * (1 + cardRank * 0.15);
     let rateMult = 1 + this.mods.globalRate;
 
     if (def.synergy === 'fire' && syns.fire >= 2) atkMult += 0.25;
     if (def.synergy === 'bolt' && syns.bolt >= 2) rateMult += 0.28;
 
-    if (this.mods.soloCarry) {
-      if (this.towers.filter(x => x.defId === tw.defId).length === 1) { atkMult += 0.65; rateMult += 0.35; }
+    if (this.mods.soloCarry && this.towers.filter(x => x.defId === tw.defId).length === 1) {
+      atkMult += 0.70; rateMult += 0.35;
     }
     if (this.mods.adjOverclock) {
       let adj = 0;
@@ -169,30 +178,40 @@ class HexTDGame {
       rangePx: def.range * this.cell,
       crit: clamp(crit, 0, 0.95),
       syns,
+      cardRank,
     };
   }
 
   // ===== 商店与建塔合星 =====
 
+  getAvailableShopPool() {
+    return TOWERS.filter(t => {
+      if (t.gachaOnly && !this.meta.unlockedSSR.includes(t.id)) return false;
+      if (this.wave <= 2 && t.cost >= 5 && !t.gachaOnly) return false;
+      return true;
+    });
+  }
+
   rollShop(free = false) {
     if (!free) {
       if (Math.random() >= this.mods.freeRerollChance) {
         if (this.gold < this.mods.rerollCost) {
-          this.addFloater(this.w / 2, this.h - 30, '金币不足!', '#ff4c6a');
+          this.addFloater(this.w / 2, this.h - 30, '金币不足!', '#ff4d6d');
           sfx.hurt();
           return;
         }
         this.gold -= this.mods.rerollCost;
       } else {
-        this.addFloater(this.w / 2, this.h - 40, '🎫 黄金门票免费刷新!', '#ffca4b');
+        this.addFloater(this.w / 2, this.h - 40, '🎫 黄金门票免费刷新!', '#ffd466');
       }
       sfx.click();
     }
     this.selectedShopIdx = null;
-    this.shop = Array.from({ length: 4 }, () => {
-      const pool = this.wave <= 2 ? TOWERS.filter(t => t.cost <= 4) : TOWERS;
-      return { defId: pool[Math.floor(Math.random() * pool.length)].id, sold: false };
-    });
+    const pool = this.getAvailableShopPool();
+    this.shop = Array.from({ length: 4 }, () => ({
+      defId: pool[Math.floor(Math.random() * pool.length)].id,
+      sold: false,
+    }));
     this.syncUI();
   }
 
@@ -201,7 +220,7 @@ class HexTDGame {
     if (!slot || slot.sold) return;
     const def = getTowerDef(slot.defId);
     if (this.gold < def.cost) {
-      this.addFloater(this.w / 2, this.h - 30, `需要 ${def.cost} 金币`, '#ff4c6a');
+      this.addFloater(this.w / 2, this.h - 30, `需要 ${def.cost} 金币`, '#ff4d6d');
       sfx.hurt();
       return;
     }
@@ -213,11 +232,10 @@ class HexTDGame {
       this.selectedShopIdx = null;
       existing.star = 2;
       const pos = this.cellCenter(existing.col, existing.row);
-      this.spawnParticles(pos.x, pos.y, '#ffca4b', 22, 180);
-      this.addFloater(pos.x, pos.y - 20, `★★ ${def.name} 升星!`, '#ffca4b');
+      this.spawnParticles(pos.x, pos.y, '#ffd466', 24, 180);
+      this.addFloater(pos.x, pos.y - 20, `★★ ${def.name} 升星!`, '#ffd466');
       this.checkChainMerge(existing);
-      sfx.merge();
-      ttAdapter.vibrate('medium');
+      sfx.merge(); ttAdapter.vibrate('medium');
       this.syncUI();
       return;
     }
@@ -236,11 +254,10 @@ class HexTDGame {
       this.towers = this.towers.filter(x => x !== mate);
       tw.star += 1;
       const pos = this.cellCenter(tw.col, tw.row);
-      this.spawnParticles(pos.x, pos.y, '#d280ff', 36, 260);
-      this.addFloater(pos.x, pos.y - 26, `★★★ 传说 ${getTowerDef(tw.defId).name}!`, '#ffca4b');
+      this.spawnParticles(pos.x, pos.y, '#e08aff', 38, 260);
+      this.addFloater(pos.x, pos.y - 26, `★★★ 传说 ${getTowerDef(tw.defId).name}!`, '#ffd466');
       this.shake = 10;
-      sfx.merge();
-      ttAdapter.vibrate('heavy');
+      sfx.merge(); ttAdapter.vibrate('heavy');
     }
   }
 
@@ -263,9 +280,8 @@ class HexTDGame {
       rampTarget: null, rampStacks: 0, totalDmg: 0,
     });
     const pos = this.cellCenter(col, row);
-    this.spawnParticles(pos.x, pos.y, SYNERGIES[def.synergy].color, 14, 150);
-    sfx.build();
-    ttAdapter.vibrate('light');
+    this.spawnParticles(pos.x, pos.y, SYNERGIES[def.synergy].color, 16, 150);
+    sfx.build(); ttAdapter.vibrate('light');
     this.syncUI();
   }
 
@@ -282,7 +298,7 @@ class HexTDGame {
     this.syncUI();
   }
 
-  // ===== 海克斯三选一 =====
+  // ===== 海克斯强化弹窗 =====
 
   openHexModal(stageNum) {
     this.paused = true;
@@ -303,7 +319,7 @@ class HexTDGame {
       $('modal-card').innerHTML = `
         <div class="m-kicker">HEXTECH AUGMENT · 第 ${stageNum}/3 次海克斯</div>
         <div class="m-title">选择你的阵容方向</div>
-        <div class="m-sub">海克斯将永久改变本局机制与上限 · 每张卡可单独重随</div>
+        <div class="m-sub">搭配 6 大元素反应突破高难 Boss · 每张卡可单独重随</div>
         <div class="hex-list">
           ${choices.map((h, i) => `
             <div class="hex-choice ${h.tier}" data-pick="${i}">
@@ -319,8 +335,7 @@ class HexTDGame {
         </div>
         <div class="cta-row">
           <button class="cta-gold" id="btn-ad-reroll">🎬 激励视频：全刷 3 张海克斯</button>
-        </div>
-      `;
+        </div>`;
 
       $('modal-card').querySelectorAll('[data-rr]').forEach(btn => {
         btn.addEventListener('click', (e) => {
@@ -331,8 +346,7 @@ class HexTDGame {
           const used = new Set(choices.map(x => x.id));
           const cands = getPool().filter(x => !used.has(x.id));
           if (cands.length > 0) choices[i] = cands[Math.floor(Math.random() * cands.length)];
-          sfx.click();
-          render();
+          sfx.click(); render();
         });
       });
 
@@ -341,8 +355,7 @@ class HexTDGame {
           const picked = choices[Number(card.dataset.pick)];
           this.hexes.push(picked);
           picked.apply(this);
-          sfx.merge();
-          ttAdapter.vibrate('medium');
+          sfx.merge(); ttAdapter.vibrate('medium');
           $('modal-layer').classList.add('hidden');
           this.paused = false;
           this.syncUI();
@@ -352,15 +365,173 @@ class HexTDGame {
       $('btn-ad-reroll').addEventListener('click', () => {
         ttAdapter.showRewardedAd(() => {
           choices = getPool().sort(() => Math.random() - 0.5).slice(0, 3);
-          sfx.hexOpen();
-          render();
+          sfx.hexOpen(); render();
         });
       });
     };
     render();
   }
 
-  // ===== 多样化怪物波次编排 =====
+  // ===== 🎰 钻石祈愿抽卡系统（Boss 掉落钻石抽取 SSR 武器 & 永久突破升阶） =====
+
+  doGachaPulls(count) {
+    const cost = count === 5 ? 140 : 30;
+    if (this.meta.diamonds < cost) return null;
+    this.meta.diamonds -= cost;
+
+    const results = [];
+    for (let i = 0; i < count; i++) {
+      this.meta.pityCount += 1;
+      const isSSR = this.meta.pityCount >= 10 || Math.random() < 0.16;
+      let picked;
+      if (isSSR) {
+        this.meta.pityCount = 0;
+        const ssrs = TOWERS.filter(t => t.rarity === 'SSR');
+        picked = ssrs[Math.floor(Math.random() * ssrs.length)];
+        const isNew = !this.meta.unlockedSSR.includes(picked.id);
+        if (isNew) this.meta.unlockedSSR.push(picked.id);
+        else this.meta.cardRanks[picked.id] = (this.meta.cardRanks[picked.id] || 0) + 1;
+        results.push({ def: picked, isNew, rank: this.meta.cardRanks[picked.id] || 0 });
+      } else {
+        const pool = TOWERS.filter(t => t.rarity !== 'SSR');
+        picked = pool[Math.floor(Math.random() * pool.length)];
+        this.meta.cardRanks[picked.id] = (this.meta.cardRanks[picked.id] || 0) + 1;
+        results.push({ def: picked, isNew: false, rank: this.meta.cardRanks[picked.id] });
+      }
+    }
+    this.saveMeta();
+    sfx.merge();
+    ttAdapter.vibrate('heavy');
+    return results;
+  }
+
+  openGachaModal(lastResults = null) {
+    this.paused = true;
+    $('modal-layer').classList.remove('hidden');
+    const pityLeft = Math.max(1, 10 - this.meta.pityCount);
+
+    $('modal-card').innerHTML = `
+      <div class="m-kicker">STARLIGHT WISH · Boss 掉钻祈愿抽卡</div>
+      <div class="m-title">🎰 星辉武器祈愿 · 💎 ${this.meta.diamonds}</div>
+      <div class="m-sub">击杀第 5/10 波 Boss 掉落大量钻石！抽中重复卡永久突破 <strong style="color:#ffd466">+15% 伤害</strong><br/>距必出传说 <strong style="color:#ffd466">SSR 限定武器</strong> 还差 <strong>${pityLeft}</strong> 抽</div>
+      ${lastResults ? `
+        <div class="gacha-results">
+          ${lastResults.map(r => `
+            <div class="gacha-card ${r.def.rarity.toLowerCase()}">
+              <div style="font-size:26px">${r.def.icon}</div>
+              <div style="font-size:11px;font-weight:900;color:${r.def.rarity === 'SSR' ? '#ffd466' : '#fff'}">${r.def.rarity} · ${r.def.name}</div>
+              <div style="font-size:10px;color:#52f09a;margin-top:2px">${r.isNew ? '✨ 解锁入池!' : `突破 阶+${r.rank} (+${r.rank * 15}%伤)`}</div>
+            </div>
+          `).join('')}
+        </div>
+      ` : `
+        <div class="list-stack" style="margin-bottom:10px">
+          ${TOWERS.filter(t => t.rarity === 'SSR').map(t => {
+            const owned = this.meta.unlockedSSR.includes(t.id);
+            return `<div class="row-card ssr">
+              <div><strong>${t.icon} [SSR] ${t.name} ${owned ? '✅已解锁' : '🔒祈愿限定'}</strong><small>${t.desc}</small></div>
+            </div>`;
+          }).join('')}
+        </div>
+      `}
+      <div class="cta-row">
+        <button class="cta-gold" id="btn-pull-1" ${this.meta.diamonds < 30 ? 'disabled' : ''}>单抽 💎30</button>
+        <button class="cta-primary" id="btn-pull-5" ${this.meta.diamonds < 140 ? 'disabled' : ''}>五连抽 💎140</button>
+      </div>
+      <div class="cta-row" style="margin-top:8px">
+        <button class="cta-ghost" style="flex:1" id="btn-g-close">返回战场</button>
+      </div>`;
+
+    $('btn-pull-1').addEventListener('click', () => {
+      const res = this.doGachaPulls(1);
+      if (res) { this.syncUI(); this.openGachaModal(res); }
+    });
+    $('btn-pull-5').addEventListener('click', () => {
+      const res = this.doGachaPulls(5);
+      if (res) { this.syncUI(); this.openGachaModal(res); }
+    });
+    $('btn-g-close').addEventListener('click', () => {
+      $('modal-layer').classList.add('hidden');
+      this.paused = false;
+      this.syncUI();
+    });
+  }
+
+  // ===== 📖 图鉴系统（武器大全 / 怪物大全 / 元素反应表） =====
+
+  openCodexModal(tab = 'weapons') {
+    this.paused = true;
+    $('modal-layer').classList.remove('hidden');
+
+    let bodyHtml = '';
+    if (tab === 'weapons') {
+      bodyHtml = `<div class="list-stack">
+        ${TOWERS.map(t => {
+          const syn = SYNERGIES[t.synergy];
+          const rank = this.meta.cardRanks[t.id] || 0;
+          const locked = t.gachaOnly && !this.meta.unlockedSSR.includes(t.id);
+          return `<div class="row-card ${t.rarity === 'SSR' ? 'ssr' : ''}" style="opacity:${locked ? 0.65 : 1}">
+            <div>
+              <strong>${t.icon} [${t.rarity}] ${t.name} <span style="color:${syn.color}">${syn.icon}${syn.name}</span> ${rank > 0 ? `<span style="color:#ffd466">阶+${rank}</span>` : ''}</strong>
+              <small>定位：${t.counterTag} · 攻${t.atk} 速${t.rate} 费${t.cost}🪙</small>
+              <small>${t.desc}</small>
+            </div>
+            <span style="font-size:10px;color:${locked ? '#ff8e9e' : '#52f09a'};white-space:nowrap">${locked ? '🔒抽卡解锁' : '已拥有'}</span>
+          </div>`;
+        }).join('')}
+      </div>`;
+    } else if (tab === 'monsters') {
+      bodyHtml = `<div class="list-stack">
+        ${Object.values(MONSTER_ARCHETYPES).map(m => `
+          <div class="row-card">
+            <div>
+              <strong>${m.icon} ${m.name} <span style="color:#b2a8cb;font-size:10px">血${m.hp} ${m.shield ? `盾${m.shield}` : ''} ${m.armor >= 0.3 ? `高甲${Math.round(m.armor * 100)}%` : ''}</span></strong>
+              <small>特性：${m.trait}</small>
+              <small style="color:#ffd466">克制攻略：${m.weak}</small>
+            </div>
+          </div>
+        `).join('')}
+        ${MAPS.map(mp => `
+          <div class="row-card ssr">
+            <div>
+              <strong>👑 [Boss] ${mp.bossName}（${mp.short}）</strong>
+              <small>${mp.bossDesc}</small>
+              <small style="color:#7ef0ff">击杀必爆：💎 45~65 钻石 + 通关星尘</small>
+            </div>
+          </div>
+        `).join('')}
+      </div>`;
+    } else {
+      bodyHtml = `<div class="list-stack">
+        ${REACTIONS.map(r => `
+          <div class="row-card">
+            <div>
+              <strong style="color:${r.color}">${r.pair} ＝ 【${r.name}】</strong>
+              <small>${r.desc}</small>
+            </div>
+          </div>
+        `).join('')}
+      </div>`;
+    }
+
+    $('modal-card').innerHTML = `
+      <div class="m-kicker">ARCANE CODEX · 提瓦特元素防线百科</div>
+      <div class="m-title">📖 战略图鉴大全</div>
+      <div class="tabs-bar">
+        <button class="tab-pill ${tab === 'weapons' ? 'active' : ''}" data-ct="weapons">⚔ 武器大全(${TOWERS.length})</button>
+        <button class="tab-pill ${tab === 'monsters' ? 'active' : ''}" data-ct="monsters">👾 怪物大全(11)</button>
+        <button class="tab-pill ${tab === 'reactions' ? 'active' : ''}" data-ct="reactions">✨ 6大元素反应</button>
+      </div>
+      ${bodyHtml}
+      <div class="cta-row"><button class="cta-ghost" style="flex:1" id="btn-c-close">返回战场</button></div>`;
+
+    $('modal-card').querySelectorAll('[data-ct]').forEach(b => {
+      b.addEventListener('click', () => { sfx.click(); this.openCodexModal(b.dataset.ct); });
+    });
+    $('btn-c-close').addEventListener('click', () => { $('modal-layer').classList.add('hidden'); this.paused = false; });
+  }
+
+  // ===== 波次与怪物 =====
 
   makeMonsterSpec(archKey, hpScale) {
     const a = MONSTER_ARCHETYPES[archKey];
@@ -376,7 +547,7 @@ class HexTDGame {
   startWave() {
     if (this.inWave) return;
     if (this.towers.length === 0) {
-      this.addFloater(this.w / 2, this.h / 2, '先买 1 座防御塔放上高台！', '#ffca4b');
+      this.addFloater(this.w / 2, this.h / 2, '先买 1 座防御塔放上高台！', '#ffd466');
       sfx.hurt();
       return;
     }
@@ -386,10 +557,9 @@ class HexTDGame {
     this.spawnTimer = 0.2;
 
     const w = this.wave;
-    const hpScale = this.map.difficulty * Math.pow(1.28, w - 1);
-    const count = 8 + w * 2;
+    const hpScale = this.map.difficulty * Math.pow(1.30, w - 1);
+    const count = 9 + w * 2;
 
-    // 随波次循序渐进引入 7 类特性怪物，让玩家体验针对性克制！
     for (let i = 0; i < count; i++) {
       let arch = 'grunt';
       if (w === 1) arch = i % 3 === 0 ? 'sprinter' : 'grunt';
@@ -405,20 +575,20 @@ class HexTDGame {
 
     if (w === 5 || w === 10) {
       const isFinal = w === 10;
-      const sh = Math.round((isFinal ? 420 : 160) * hpScale);
+      const sh = Math.round((isFinal ? 520 : 200) * hpScale);
       this.spawnQueue.push({
-        isBoss: true,
-        isFinalBoss: isFinal,
+        isBoss: true, isFinalBoss: isFinal,
         kind: isFinal ? this.map.bossKind : 'boss_lava',
         name: isFinal ? this.map.bossName : '精英破城盾王',
         skill: isFinal ? this.map.bossSkill : 'shield',
-        hp: Math.round((isFinal ? 1650 : 620) * hpScale),
+        hp: Math.round((isFinal ? 1900 : 720) * hpScale),
         shield: sh, maxShield: sh,
-        armor: isFinal ? 0.25 : 0.15,
-        speed: isFinal ? 0.52 : 0.65,
-        reward: isFinal ? 25 : 12,
-        r: isFinal ? 19 : 16,
-        color: isFinal ? '#d280ff' : '#ffca4b',
+        armor: isFinal ? 0.28 : 0.16,
+        speed: isFinal ? 0.54 : 0.66,
+        reward: isFinal ? 28 : 14,
+        diamondDrop: isFinal ? 55 + this.map.id * 15 : 22,
+        r: isFinal ? 20 : 17,
+        color: isFinal ? '#e08aff' : '#ffd466',
       });
       sfx.boss();
       this.shake = 10;
@@ -439,6 +609,7 @@ class HexTDGame {
       dirAngle: Math.atan2(p2.y - p1.y, p2.x - p1.x),
       pathIdx: idx, progress: startProg,
       seed: Math.random() * 10,
+      aura: null, auraTimer: 0, // 原神式头顶元素附着！
       slowTimer: 0, freezeTimer: 0,
       burnTimer: 0, burnDps: 0,
       poisonStacks: 0, poisonTimer: 0,
@@ -450,37 +621,37 @@ class HexTDGame {
     if (e.isBoss) {
       this.boss = e;
       $('boss-bar-wrap').classList.remove('hidden');
-      $('boss-name').textContent = e.name;
-      $('boss-skill-tag').textContent = e.isFinalBoss ? this.map.bossDesc.slice(0, 16) : '精英重盾(雷霆破盾)';
+      $('boss-name').textContent = `👑 ${e.name}`;
+      $('boss-skill-tag').textContent = `击杀爆 💎${e.diamondDrop}`;
     }
   }
 
-  // ===== 克制伤害与元素反应 =====
+  // ===== 原神式 6 大元素反应与克制伤害引擎 =====
 
-  dealDamage(e, rawDmg, element, canCrit = false, sourceTower = null) {
+  dealDamage(e, rawDmg, element, canCrit = false, sourceTower = null, allowReaction = true) {
     if (e.hp <= 0) return;
     const syns = this.getSynergyCounts();
     const tDef = sourceTower ? getTowerDef(sourceTower.defId) : null;
     let dmg = rawDmg;
 
-    // 虚空隐刃潜行减伤 50%（被寒冰/剧毒破隐后失效！）
+    // 隐身怪反隐检测
     if (e.stealthed && e.revealedTimer <= 0) {
       if (element === 'ice' || element === 'poison') {
         e.revealedTimer = 5.0;
-        this.addFloater(e.x, e.y - 18, '👁 破隐现形!', '#4cd8ff');
+        this.addFloater(e.x, e.y - 18, '👁 破隐现形!', '#5ce6ff');
       } else {
         dmg *= 0.5;
       }
     }
 
-    const critChance = sourceTower ? this.getTowerStats(sourceTower).crit : 0.1;
+    const critChance = sourceTower ? this.getTowerStats(sourceTower).crit : 0.12;
     const isCrit = canCrit && Math.random() < critChance;
     if (isCrit) dmg *= 1.85;
 
-    // 破甲专精：毒液塔 / 2剧毒无视重甲！
+    // 破甲专精
     let armor = e.armor || 0;
-    if (element === 'poison') armor = 0; // 剧毒天然无视护甲，专克黑曜石巨像！
-    else if (e.poisonStacks > 0 && syns.poison >= 2) armor = Math.max(0, armor - 0.40);
+    if (element === 'poison') armor = 0;
+    else if (e.poisonStacks > 0 && syns.poison >= 2) armor = Math.max(0, armor - 0.45);
     if (e.vulnTimer > 0) armor = 0;
 
     const vulnMult = 1 + (e.vulnTimer > 0 ? e.vulnAmt : 0) + (e.slowTimer > 0 && syns.ice >= 2 ? 0.22 : 0);
@@ -488,45 +659,98 @@ class HexTDGame {
 
     if (element === 'ice' && syns.ice >= 4 && e.freezeTimer > 0) dmg += e.maxHp * 0.06;
 
-    // 元素组合反应
-    if (element === 'fire' && (e.slowTimer > 0 || e.freezeTimer > 0)) {
-      e.slowTimer = 0;
-      const blast = dmg * this.mods.meltMult;
-      dmg += blast;
-      this.wavesFx.push({ x: e.x, y: e.y, r: 6, maxR: 54, speed: 240, color: '#ff8a4c', width: 3 });
-      this.addFloater(e.x, e.y - 18, `💥 融化 ${Math.round(blast)}`, '#ff9c4a');
-      sfx.react();
-    } else if (element === 'bolt' && (e.slowTimer > 0 || e.freezeTimer > 0)) {
-      e.vulnTimer = 4.0; e.vulnAmt = this.mods.superconductVuln;
-      if (e.shield > 0) { e.shield = 0; e.stunTimer = Math.max(e.stunTimer, 1.0); }
-      this.wavesFx.push({ x: e.x, y: e.y, r: 6, maxR: 50, speed: 220, color: '#4cd8ff', width: 2.5 });
-      this.addFloater(e.x, e.y - 18, '⚡ 超导破甲!', '#4cd8ff');
-      sfx.react();
-    } else if (element === 'fire' && e.poisonStacks >= 3) {
-      const burst = e.poisonStacks * 24 * this.mods.toxBlastMult;
-      e.poisonStacks = 0; dmg += burst;
-      this.wavesFx.push({ x: e.x, y: e.y, r: 8, maxR: 60, speed: 260, color: '#4be895', width: 3 });
-      this.addFloater(e.x, e.y - 18, `🌋 焚毒 ${Math.round(burst)}`, '#4be895');
-      sfx.boom();
+    // ===== 6 大两两元素反应结算 =====
+    if (allowReaction && element) {
+      const prev = e.auraTimer > 0 ? e.aura : null;
+      if (prev && prev !== element) {
+        const pair = [prev, element].sort().join('+');
+        e.aura = null; e.auraTimer = 0; // 消耗元素附着
+
+        if (pair === 'fire+ice') {
+          // 1. 融化爆裂
+          const blast = dmg * (this.mods.meltMult - 1);
+          dmg += blast;
+          this.wavesFx.push({ x: e.x, y: e.y, r: 6, maxR: 54, speed: 250, color: '#ff9642', width: 3 });
+          this.addFloater(e.x, e.y - 20, `💥 融化 ${Math.round(dmg)}`, '#ff9642');
+          sfx.react();
+        } else if (pair === 'bolt+ice') {
+          // 2. 超导破甲
+          e.vulnTimer = 5.0; e.vulnAmt = this.mods.superconductVuln;
+          if (e.shield > 0) { e.shield = 0; e.stunTimer = Math.max(e.stunTimer, 1.1); }
+          this.wavesFx.push({ x: e.x, y: e.y, r: 6, maxR: 52, speed: 230, color: '#5ce6ff', width: 2.8 });
+          this.addFloater(e.x, e.y - 20, '⚡ 超导破甲!', '#5ce6ff');
+          sfx.react();
+        } else if (pair === 'bolt+fire') {
+          // 3. 超载击退（沿路径倒推救命！）
+          const rad = 64 * this.mods.overloadBoost;
+          const kb = (e.isBoss ? 0.18 : 0.68) * this.mods.overloadBoost;
+          this.wavesFx.push({ x: e.x, y: e.y, r: 8, maxR: rad, speed: 290, color: '#ff52a8', width: 3.2 });
+          this.addFloater(e.x, e.y - 20, '💣 超载击退!', '#ff52a8');
+          for (const o of this.enemies) {
+            if (o.hp > 0 && dist(o.x, o.y, e.x, e.y) <= rad) {
+              o.hp -= dmg * 0.75;
+              o.stunTimer = Math.max(o.stunTimer, 0.7);
+              // 沿路径向后退
+              o.progress -= kb;
+              while (o.progress < 0 && o.pathIdx > 0) { o.pathIdx -= 1; o.progress += 1; }
+              o.progress = Math.max(0, o.progress);
+            }
+          }
+          this.shake = Math.max(this.shake, 4);
+          sfx.boom();
+        } else if (pair === 'fire+poison') {
+          // 4. 烈焰焚毒
+          const stacks = Math.max(2, e.poisonStacks);
+          const burst = stacks * 26 * this.mods.toxBlastMult;
+          e.poisonStacks = 0; dmg += burst;
+          this.groundZones.push({ kind: 'lava', x: e.x, y: e.y, r: 52, life: 2.2, maxLife: 2.2, seed: Math.random() * 10 });
+          this.wavesFx.push({ x: e.x, y: e.y, r: 8, maxR: 60, speed: 260, color: '#52f09a', width: 3 });
+          this.addFloater(e.x, e.y - 20, `🌋 焚毒 ${Math.round(burst)}`, '#52f09a');
+          sfx.boom();
+        } else if (pair === 'ice+poison') {
+          // 5. 霜毒结晶
+          if (!e.isBoss) e.freezeTimer = Math.max(e.freezeTimer, 1.8);
+          e.poisonStacks = Math.max(2, e.poisonStacks * 2);
+          e.poisonTimer = 5.0;
+          this.wavesFx.push({ x: e.x, y: e.y, r: 6, maxR: 48, speed: 220, color: '#8ef5ff', width: 2.6 });
+          this.addFloater(e.x, e.y - 20, '🧊 霜毒结晶!', '#8ef5ff');
+          sfx.react();
+        } else if (pair === 'bolt+poison') {
+          // 6. 激化蔓生：炸出 3 道追踪毒电弹！
+          this.addFloater(e.x, e.y - 20, '✨ 激化蔓生!', '#d5ff55');
+          const others = this.enemies.filter(o => o !== e && o.hp > 0 && dist(o.x, o.y, e.x, e.y) < this.cell * 2.6).slice(0, 3);
+          for (const o of others) {
+            this.projectiles.push({
+              isSpark: true, def: { kind: 'spark', synergy: 'bolt' }, tw: sourceTower,
+              st: { atk: rawDmg * 0.9, syns }, target: o,
+              x: e.x, y: e.y, tx: o.x, ty: o.y, totalDist: dist(e.x, e.y, o.x, o.y), traveled: 0, prog: 0, speed: 560, color: '#d5ff55',
+            });
+          }
+          sfx.zap();
+        }
+      } else {
+        // 挂上当前元素附着，等待其他元素触发反应！
+        e.aura = element;
+        e.auraTimer = 4.5;
+      }
     }
 
     if (element === 'bolt' && isCrit && syns.bolt >= 4) {
       dmg += rawDmg * 1.85;
-      this.beams.push({ kind: 'sky', x1: e.x, y1: 0, x2: e.x, y2: e.y, color: '#ffd84d', life: 0.16, maxLife: 0.16 });
+      this.beams.push({ kind: 'sky', x1: e.x, y1: 0, x2: e.x, y2: e.y, color: '#ffe055', life: 0.16, maxLife: 0.16 });
     }
 
-    // 破盾专精：轨道炮 3.5 倍破盾并震晕，特斯拉/2雷霆 2.8 倍破盾！
-    if (e.shield > 0) {
+    // 破盾专精（轨道炮 3.5× 破盾震晕；雷神审判塔无视护盾！）
+    if (e.shield > 0 && tDef?.kind !== 'raiden') {
       const shieldMult = tDef?.kind === 'railgun' ? 3.5 : (element === 'bolt' ? (syns.bolt >= 2 ? 3.0 : 2.5) : 1.0);
       const shieldDmg = dmg * shieldMult;
       if (shieldDmg >= e.shield) {
         const overflow = (shieldDmg - e.shield) / shieldMult;
-        e.shield = 0;
-        dmg = overflow;
-        this.wavesFx.push({ x: e.x, y: e.y, r: 4, maxR: 38, speed: 220, color: '#62d4ff', width: 2.8 });
+        e.shield = 0; dmg = overflow;
+        this.wavesFx.push({ x: e.x, y: e.y, r: 4, maxR: 40, speed: 230, color: '#5ce6ff', width: 2.8 });
         if (tDef?.kind === 'railgun' || element === 'bolt') {
-          e.stunTimer = Math.max(e.stunTimer, 1.2);
-          this.addFloater(e.x, e.y - 20, '⚡ 破盾震晕!', '#62d4ff');
+          e.stunTimer = Math.max(e.stunTimer, 1.3);
+          this.addFloater(e.x, e.y - 22, '⚡ 破盾震晕!', '#5ce6ff');
           sfx.react();
         }
       } else {
@@ -541,9 +765,9 @@ class HexTDGame {
 
     if (!e.isBoss && this.mods.executePct > 0 && e.hp > 0 && e.hp / e.maxHp <= this.mods.executePct) {
       e.hp = 0;
-      this.addFloater(e.x, e.y - 14, '💀 斩杀!', '#4be895');
+      this.addFloater(e.x, e.y - 14, '💀 斩杀!', '#52f09a');
     }
-    if (isCrit && dmg > 0) this.addFloater(e.x, e.y - 10, `${Math.round(dmg)}!`, '#ffca4b');
+    if (isCrit && dmg > 0) this.addFloater(e.x, e.y - 10, `${Math.round(dmg)}!`, '#ffd466');
   }
 
   killEnemy(e) {
@@ -551,20 +775,24 @@ class HexTDGame {
     this.gold += e.reward;
     if (this.mods.killGoldStep > 0 && this.kills % this.mods.killGoldStep === 0) {
       this.gold += 2;
-      this.addFloater(e.x, e.y - 20, '+2🪙 拾荒', '#ffca4b');
+      this.addFloater(e.x, e.y - 20, '+2🪙 拾荒', '#ffd466');
     }
 
-    // 裂变母体死亡 -> 原地裂变出 3 只高速小史莱姆！
+    // Boss 击杀必爆钻石！
+    if (e.isBoss && e.diamondDrop) {
+      this.meta.diamonds += e.diamondDrop;
+      this.saveMeta();
+      this.addFloater(e.x, e.y - 28, `💎 Boss 掉落 +${e.diamondDrop} 钻石!`, '#7ef0ff');
+    }
+
     if (e.splitCount && e.splitCount > 0) {
-      const hpScale = this.map.difficulty * Math.pow(1.28, this.wave - 1);
+      const hpScale = this.map.difficulty * Math.pow(1.30, this.wave - 1);
       this.addFloater(e.x, e.y - 18, `🦠 裂变 ×${e.splitCount}!`, '#a8ff4d');
       for (let k = 0; k < e.splitCount; k++) {
-        const sub = this.makeMonsterSpec('mini_slime', hpScale);
-        this.spawnEnemyFromSpec(sub, e.pathIdx, clamp(e.progress + (k - 1) * 0.16, 0, 0.95));
+        this.spawnEnemyFromSpec(this.makeMonsterSpec('mini_slime', hpScale), e.pathIdx, clamp(e.progress + (k - 1) * 0.16, 0, 0.95));
       }
     }
 
-    // 4剧毒传染
     if (this.getSynergyCounts().poison >= 4 && e.poisonStacks > 0) {
       for (const o of this.enemies) {
         if (o !== e && o.hp > 0 && dist(o.x, o.y, e.x, e.y) < this.cell * 1.6) {
@@ -573,7 +801,7 @@ class HexTDGame {
       }
     }
 
-    this.spawnParticles(e.x, e.y, e.color, e.isBoss ? 38 : 12, e.isBoss ? 220 : 145);
+    this.spawnParticles(e.x, e.y, e.color, e.isBoss ? 40 : 12, e.isBoss ? 230 : 145);
     if (e.isBoss) {
       this.boss = null;
       $('boss-bar-wrap').classList.add('hidden');
@@ -594,26 +822,39 @@ class HexTDGame {
       this.spawnTimer -= dt;
       if (this.spawnTimer <= 0) {
         this.spawnEnemyFromSpec(this.spawnQueue.shift());
-        this.spawnTimer = 0.60;
+        this.spawnTimer = 0.58;
       }
     }
+
+    // 持续地面区域伤害（毒沼 / 熔岩火海）
+    for (const z of this.groundZones) {
+      z.life -= dt;
+      if (z.dps && z.dps > 0) {
+        for (const e of this.enemies) {
+          if (e.hp > 0 && dist(e.x, e.y, z.x, z.y) <= z.r) {
+            e.hp -= z.dps * dt;
+            if (z.kind === 'poison') { e.poisonTimer = 3.5; e.poisonStacks = Math.min(15, e.poisonStacks + dt * 1.4); e.aura = e.aura || 'poison'; e.auraTimer = 3; }
+          }
+        }
+      }
+    }
+    this.groundZones = this.groundZones.filter(z => z.life > 0);
 
     const path = this.map.path;
     const survived = [];
     for (const e of this.enemies) {
       e.hitFlash = Math.max(0, e.hitFlash - dt);
+      e.auraTimer = Math.max(0, e.auraTimer - dt);
+      if (e.auraTimer <= 0) e.aura = null;
       e.slowTimer = Math.max(0, e.slowTimer - dt);
       e.freezeTimer = Math.max(0, e.freezeTimer - dt);
       e.vulnTimer = Math.max(0, e.vulnTimer - dt);
       e.stunTimer = Math.max(0, e.stunTimer - dt);
       e.revealedTimer = Math.max(0, e.revealedTimer - dt);
 
-      // 再生魔偶回血（被烈焰灼烧时重伤禁疗 -75%！）
       if (e.regenRate && e.hp > 0 && e.hp < e.maxHp) {
-        const healMult = e.burnTimer > 0 ? 0.25 : 1.0;
-        e.hp = Math.min(e.maxHp, e.hp + e.maxHp * e.regenRate * healMult * dt);
+        e.hp = Math.min(e.maxHp, e.hp + e.maxHp * e.regenRate * (e.burnTimer > 0 ? 0.25 : 1.0) * dt);
       }
-
       if (e.burnTimer > 0) { e.burnTimer -= dt; e.hp -= e.burnDps * dt; }
       if (e.poisonTimer > 0 && e.poisonStacks > 0) {
         e.poisonTimer -= dt;
@@ -625,32 +866,22 @@ class HexTDGame {
       if (e.isBoss && e.hp > 0) {
         e.skillCd -= dt;
         if (e.skill === 'split_heal') {
-          const healMult = e.burnTimer > 0 ? 0.25 : 1.0;
-          e.hp = Math.min(e.maxHp, e.hp + e.maxHp * 0.015 * healMult * dt);
+          e.hp = Math.min(e.maxHp, e.hp + e.maxHp * 0.016 * (e.burnTimer > 0 ? 0.25 : 1.0) * dt);
           if (!e.didHalfSplit && e.hp < e.maxHp * 0.55) {
             e.didHalfSplit = true;
-            this.addFloater(e.x, e.y - 26, '🟣 虚空分身裂变!', '#d280ff');
-            const hpScale = this.map.difficulty * Math.pow(1.28, this.wave - 1);
-            for (let k = 0; k < 4; k++) {
-              this.spawnEnemyFromSpec(this.makeMonsterSpec('sprinter', hpScale), e.pathIdx, clamp(e.progress + k * 0.08, 0, 0.95));
-            }
+            this.addFloater(e.x, e.y - 26, '🟣 虚空分身裂变!', '#e08aff');
+            const hpScale = this.map.difficulty * Math.pow(1.30, this.wave - 1);
+            for (let k = 0; k < 4; k++) this.spawnEnemyFromSpec(this.makeMonsterSpec('sprinter', hpScale), e.pathIdx, clamp(e.progress + k * 0.08, 0, 0.95));
           }
         }
         if (e.skillCd <= 0) {
           e.skillCd = 5.5;
           if (e.skill === 'shield') {
-            const addSh = Math.round(e.maxHp * 0.24);
-            e.shield += addSh; e.maxShield = Math.max(e.maxShield || 1, e.shield);
-            this.addFloater(e.x, e.y - 24, '🔥 熔岩护盾开启!', '#ffca4b');
-            sfx.boss();
+            e.shield += Math.round(e.maxHp * 0.24); e.maxShield = Math.max(e.maxShield || 1, e.shield);
+            this.addFloater(e.x, e.y - 24, '🔥 熔岩护盾开启!', '#ffd466'); sfx.boss();
           } else if (e.skill === 'freeze_tower' && this.towers.length > 0) {
             const top = [...this.towers].sort((a, b) => b.totalDmg - a.totalDmg)[0];
-            if (top) {
-              top.frozen = 3.0;
-              const p = this.cellCenter(top.col, top.row);
-              this.addFloater(p.x, p.y - 18, '❄️ 塔被冰封 3秒!', '#4cd8ff');
-              sfx.zap();
-            }
+            if (top) { top.frozen = 3.0; const p = this.cellCenter(top.col, top.row); this.addFloater(p.x, p.y - 18, '❄️ 塔被冰封 3秒!', '#5ce6ff'); sfx.zap(); }
           }
         }
       }
@@ -660,14 +891,11 @@ class HexTDGame {
       if (e.freezeTimer <= 0 && e.stunTimer <= 0) {
         const syns = this.getSynergyCounts();
         const slowMult = e.slowTimer > 0 ? (syns.ice >= 2 ? 0.52 : 0.70) : 1.0;
-        const step = (e.speed * this.cell * 1.15 * slowMult * dt) / this.cell;
+        const step = (e.speed * this.cell * 1.16 * slowMult * dt) / this.cell;
         e.progress += step;
-        while (e.progress >= 1 && e.pathIdx < path.length - 1) {
-          e.progress -= 1; e.pathIdx += 1;
-        }
+        while (e.progress >= 1 && e.pathIdx < path.length - 1) { e.progress -= 1; e.pathIdx += 1; }
         if (e.pathIdx >= path.length - 1) {
-          const dmgBase = e.isBoss ? 8 : 1;
-          this.hp = Math.max(0, this.hp - dmgBase);
+          this.hp = Math.max(0, this.hp - (e.isBoss ? 8 : 1));
           this.shake = 10; sfx.hurt(); ttAdapter.vibrate('heavy');
           if (e.isBoss) { this.boss = null; $('boss-bar-wrap').classList.add('hidden'); }
           if (this.hp <= 0) { this.onDefeat(); return; }
@@ -683,7 +911,7 @@ class HexTDGame {
     }
     this.enemies = survived;
 
-    // 防御塔瞄准、后坐力与专属开火
+    // 10 座高个性武器开火逻辑
     for (const tw of this.towers) {
       tw.recoil = Math.max(0, (tw.recoil || 0) - dt * 6);
       if (tw.frozen > 0) { tw.frozen -= dt; continue; }
@@ -694,7 +922,6 @@ class HexTDGame {
       const st = this.getTowerStats(tw);
       const def = getTowerDef(tw.defId);
 
-      // 磁暴轨道炮优先锁定有护盾目标，其余优先打最靠近终点的敌人！
       const inRange = this.enemies.filter(e => e.hp > 0 && dist(pos.x, pos.y, e.x, e.y) <= st.rangePx);
       if (inRange.length === 0) continue;
       inRange.sort((a, b) => {
@@ -708,12 +935,12 @@ class HexTDGame {
       tw.cd = 1 / st.rate;
 
       const casts = Math.random() < this.mods.doubleCastChance ? 2 : 1;
-      for (let c = 0; c < casts; c++) this.fireTower(tw, pos, target, st);
+      for (let c = 0; c < casts; c++) this.fireTower(tw, pos, target, inRange, st);
     }
 
-    // 弹道更新（带抛物线进度 prog）
+    // 弹道更新
     this.projectiles = this.projectiles.filter(pr => {
-      if (pr.target && pr.target.hp > 0 && pr.def.kind !== 'mortar') {
+      if (pr.target && pr.target.hp > 0 && pr.def.kind !== 'mortar' && pr.def.kind !== 'meteor') {
         pr.tx = pr.target.x; pr.ty = pr.target.y;
       }
       const total = Math.max(10, pr.totalDist);
@@ -721,38 +948,73 @@ class HexTDGame {
       pr.traveled += step;
       pr.prog = clamp(pr.traveled / total, 0, 1);
 
-      const ang = Math.atan2(pr.ty - pr.y, pr.tx - pr.x);
-      if (dist(pr.x, pr.y, pr.tx, pr.ty) <= step + 8) {
-        this.onProjectileHit(pr);
-        return false;
+      if (pr.def.kind === 'meteor') {
+        if (pr.prog >= 1) { this.onProjectileHit(pr); return false; }
+        return true;
       }
-      pr.x += Math.cos(ang) * step;
-      pr.y += Math.sin(ang) * step;
+      const ang = Math.atan2(pr.ty - pr.y, pr.tx - pr.x);
+      if (dist(pr.x, pr.y, pr.tx, pr.ty) <= step + 8) { this.onProjectileHit(pr); return false; }
+      pr.x += Math.cos(ang) * step; pr.y += Math.sin(ang) * step;
       return true;
     });
 
-    this.groundZones = this.groundZones.filter(z => { z.life -= dt; return z.life > 0; });
     this.beams = this.beams.filter(b => { b.life -= dt; return b.life > 0; });
     this.wavesFx = this.wavesFx.filter(w => { w.r += w.speed * dt; return w.r < w.maxR; });
     this.particles = this.particles.filter(p => { p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; return p.life > 0; });
     this.floaters = this.floaters.filter(f => { f.life -= dt; f.y -= 26 * dt; return f.life > 0; });
 
-    if (this.inWave && this.spawnQueue.length === 0 && this.enemies.length === 0) {
-      this.onWaveComplete();
-    }
+    if (this.inWave && this.spawnQueue.length === 0 && this.enemies.length === 0) this.onWaveComplete();
     this.syncHUDFast();
   }
 
-  fireTower(tw, pos, target, st) {
+  fireTower(tw, pos, target, inRange, st) {
     const def = getTowerDef(tw.defId);
+
+    if (def.kind === 'blizzard') {
+      // 360° 原地暴风雪脉冲环（直接破隐 + 范围冻结！）
+      this.groundZones.push({ kind: 'blizzard', x: pos.x, y: pos.y, r: st.rangePx, life: 0.9, maxLife: 0.9, seed: Math.random() * 10 });
+      this.wavesFx.push({ x: pos.x, y: pos.y, r: 10, maxR: st.rangePx, speed: 320, color: '#8ef5ff', width: 2.5 });
+      for (const e of inRange) {
+        this.dealDamage(e, st.atk, 'ice', true, tw);
+        e.slowTimer = Math.max(e.slowTimer, 3.4);
+        if (!e.isBoss && Math.random() < 0.35) e.freezeTimer = Math.max(e.freezeTimer, 1.4);
+      }
+      sfx.zap();
+      return;
+    }
+
+    if (def.kind === 'icicle') {
+      // 三连发扇形冰棱（最多同时锁定 3 个目标！）
+      const targets = inRange.slice(0, 3);
+      for (const t of targets) {
+        this.projectiles.push({
+          tw, def, st, target: t, x: pos.x, y: pos.y, tx: t.x, ty: t.y,
+          totalDist: dist(pos.x, pos.y, t.x, t.y), traveled: 0, prog: 0, speed: 560, color: '#5ce6ff',
+        });
+      }
+      return;
+    }
+
+    if (def.kind === 'hive') {
+      // 同时发射 2 架追踪无人机！
+      const targets = inRange.slice(0, 2);
+      for (let i = 0; i < 2; i++) {
+        const t = targets[i % targets.length];
+        this.projectiles.push({
+          tw, def, st, target: t, x: pos.x + (i === 0 ? -8 : 8), y: pos.y, tx: t.x, ty: t.y,
+          totalDist: dist(pos.x, pos.y, t.x, t.y), traveled: 0, prog: 0, speed: 340, color: '#b4ff75',
+        });
+      }
+      return;
+    }
 
     if (def.kind === 'tesla') {
       const hitSet = new Set([target]);
       let cur = target;
-      const chains = (def.chains || 3) + (st.syns.bolt >= 2 ? 1 : 0) + this.mods.extraChains;
+      const chains = (def.chains || 4) + (st.syns.bolt >= 2 ? 1 : 0) + this.mods.extraChains;
       let lx = pos.x, ly = pos.y;
       for (let i = 0; i < chains && cur; i++) {
-        this.beams.push({ kind: 'tesla', x1: lx, y1: ly, x2: cur.x, y2: cur.y, color: '#ffd84d', life: 0.16, maxLife: 0.16 });
+        this.beams.push({ kind: 'tesla', x1: lx, y1: ly, x2: cur.x, y2: cur.y, color: '#ffe055', life: 0.16, maxLife: 0.16 });
         this.dealDamage(cur, st.atk * Math.pow(0.88, i), 'bolt', true, tw);
         if (this.mods.boltStun && Math.random() < 0.25) cur.stunTimer = Math.max(cur.stunTimer, 0.8);
         lx = cur.x; ly = cur.y;
@@ -766,57 +1028,82 @@ class HexTDGame {
     if (def.kind === 'laser') {
       if (tw.rampTarget === target) tw.rampStacks = Math.min(12, tw.rampStacks + 1);
       else { tw.rampTarget = target; tw.rampStacks = 0; }
-      const dmg = st.atk * (1 + tw.rampStacks * 0.24);
+      const dmg = st.atk * (1 + tw.rampStacks * 0.25);
       this.beams.push({ kind: 'laser', x1: pos.x, y1: pos.y, x2: target.x, y2: target.y, stacks: tw.rampStacks, life: 0.14, maxLife: 0.14 });
       this.dealDamage(target, dmg, 'fire', true, tw);
-      target.burnTimer = 2.6; target.burnDps = Math.max(target.burnDps, st.atk * 0.35);
-      this.spawnParticles(target.x, target.y, '#ff984a', 3, 90);
+      target.burnTimer = 2.8; target.burnDps = Math.max(target.burnDps, st.atk * 0.35);
       return;
     }
 
     if (def.kind === 'railgun') {
-      // 磁暴轨道炮：瞬发蓝白贯穿光束 + 磁环波！
       this.beams.push({ kind: 'railgun', x1: pos.x, y1: pos.y, x2: target.x, y2: target.y, life: 0.22, maxLife: 0.22 });
       this.dealDamage(target, st.atk, 'bolt', true, tw);
-      this.spawnParticles(target.x, target.y, '#4cd8ff', 10, 180);
+      this.spawnParticles(target.x, target.y, '#5ce6ff', 10, 180);
       this.shake = Math.max(this.shake, 3.5);
       sfx.zap();
       return;
     }
 
+    if (def.kind === 'raiden') {
+      // SSR 雷神审判塔：召唤 5 道天雷矩阵无视护盾暴击斩杀！
+      const targets = inRange.slice(0, 5);
+      for (const t of targets) {
+        this.beams.push({ kind: 'raiden', x1: t.x + rand(-22, 22), y1: 0, x2: t.x, y2: t.y, life: 0.24, maxLife: 0.24 });
+        this.dealDamage(t, st.atk, 'bolt', true, tw);
+        this.spawnParticles(t.x, t.y, '#e08aff', 8, 160);
+      }
+      this.shake = Math.max(this.shake, 5);
+      sfx.zap();
+      return;
+    }
+
+    if (def.kind === 'meteor') {
+      // SSR 终焉星陨炮：天降巨型陨石！
+      this.projectiles.push({
+        tw, def, st, target, x: target.x, y: target.y, tx: target.x, ty: target.y,
+        totalDist: 160, traveled: 0, prog: 0, speed: 340, color: '#ff6b42',
+      });
+      return;
+    }
+
     this.projectiles.push({
-      tw, def, st, target,
-      x: pos.x, y: pos.y, tx: target.x, ty: target.y,
+      tw, def, st, target, x: pos.x, y: pos.y, tx: target.x, ty: target.y,
       totalDist: dist(pos.x, pos.y, target.x, target.y), traveled: 0, prog: 0,
-      speed: def.kind === 'mortar' ? 320 : (def.kind === 'hive' ? 340 : 520),
+      speed: def.kind === 'mortar' ? 320 : 480,
       color: SYNERGIES[def.synergy].color,
     });
   }
 
   onProjectileHit(pr) {
     const { tw, def, st, target, tx, ty } = pr;
+    if (pr.isSpark) {
+      if (target && target.hp > 0) this.dealDamage(target, st.atk, 'bolt', false, tw, false);
+      return;
+    }
+
     const hitList = def.splash
       ? this.enemies.filter(e => e.hp > 0 && dist(e.x, e.y, tx, ty) <= def.splash * this.cell)
       : (target && target.hp > 0 ? [target] : []);
 
-    // 专属落地地面视觉特效！
-    if (def.kind === 'mortar') {
-      this.groundZones.push({ kind: 'lava', x: tx, y: ty, r: def.splash * this.cell, life: 0.75, maxLife: 0.75, seed: Math.random() * 10 });
-      this.wavesFx.push({ x: tx, y: ty, r: 6, maxR: def.splash * this.cell, speed: 240, color: '#ff6b4a', width: 2.8 });
-      this.spawnParticles(tx, ty, '#ff8a4c', 12, 160);
+    if (def.kind === 'meteor') {
+      this.groundZones.push({ kind: 'lava', x: tx, y: ty, r: def.splash * this.cell, life: 3.0, maxLife: 3.0, dps: st.atk * 0.28, seed: Math.random() * 10 });
+      this.wavesFx.push({ x: tx, y: ty, r: 10, maxR: def.splash * this.cell, speed: 300, color: '#ffd466', width: 4 });
+      this.spawnParticles(tx, ty, '#ff6b42', 24, 220);
+      this.shake = Math.max(this.shake, 8);
       sfx.boom();
-    } else if (def.kind === 'blizzard') {
-      this.groundZones.push({ kind: 'blizzard', x: tx, y: ty, r: def.splash * this.cell, life: 1.2, maxLife: 1.2, seed: Math.random() * 10 });
-      this.wavesFx.push({ x: tx, y: ty, r: 8, maxR: def.splash * this.cell, speed: 210, color: '#7beeff', width: 2.2 });
-      sfx.zap();
+    } else if (def.kind === 'mortar') {
+      this.groundZones.push({ kind: 'lava', x: tx, y: ty, r: def.splash * this.cell, life: 1.4, maxLife: 1.4, dps: st.atk * 0.22, seed: Math.random() * 10 });
+      this.wavesFx.push({ x: tx, y: ty, r: 6, maxR: def.splash * this.cell, speed: 240, color: '#ff6b42', width: 2.8 });
+      this.spawnParticles(tx, ty, '#ff9642', 12, 160);
+      sfx.boom();
     } else if (def.kind === 'venom') {
-      this.groundZones.push({ kind: 'poison', x: tx, y: ty, r: this.cell * 0.65, life: 1.4, maxLife: 1.4, seed: Math.random() * 10 });
+      this.groundZones.push({ kind: 'poison', x: tx, y: ty, r: def.splash * this.cell, life: 3.5, maxLife: 3.5, dps: st.atk * 0.45, seed: Math.random() * 10 });
     } else if (def.kind === 'hive') {
-      this.wavesFx.push({ x: tx, y: ty, r: 6, maxR: def.splash * this.cell, speed: 250, color: '#a8ff70', width: 2.5 });
-      this.spawnParticles(tx, ty, '#a8ff70', 10, 150);
+      this.wavesFx.push({ x: tx, y: ty, r: 6, maxR: def.splash * this.cell, speed: 250, color: '#b4ff75', width: 2.5 });
+      this.spawnParticles(tx, ty, '#b4ff75', 10, 150);
       sfx.boom();
     } else if (def.kind === 'icicle') {
-      this.spawnParticles(tx, ty, '#8aefff', 6, 120);
+      this.spawnParticles(tx, ty, '#8ef5ff', 6, 120);
     }
 
     for (const e of hitList) {
@@ -824,17 +1111,13 @@ class HexTDGame {
       if (def.synergy === 'fire') {
         e.burnTimer = 3.2; e.burnDps = Math.max(e.burnDps, st.atk * 0.3);
         if (st.syns.fire >= 4 && Math.random() < 0.30) {
-          this.wavesFx.push({ x: e.x, y: e.y, r: 8, maxR: 62, speed: 260, color: '#ff6b4a', width: 3 });
+          this.wavesFx.push({ x: e.x, y: e.y, r: 8, maxR: 62, speed: 260, color: '#ff6b42', width: 3 });
           for (const o of this.enemies) if (dist(o.x, o.y, e.x, e.y) < 62) o.hp -= st.atk * 0.55;
         }
       } else if (def.kind === 'icicle') {
         e.slowTimer = Math.max(e.slowTimer, 3.0);
-      } else if (def.kind === 'blizzard') {
-        e.slowTimer = Math.max(e.slowTimer, 3.4);
-        if (!e.isBoss && Math.random() < 0.35) e.freezeTimer = Math.max(e.freezeTimer, 1.4);
       } else if (def.synergy === 'poison') {
-        e.poisonStacks += (tw.star >= 2 ? 2 : 1);
-        e.poisonTimer = 4.5;
+        e.poisonStacks += (tw.star >= 2 ? 2 : 1); e.poisonTimer = 4.5;
       }
     }
   }
@@ -848,7 +1131,7 @@ class HexTDGame {
 
     if (this.wave >= this.maxWaves) { this.onVictory(); return; }
 
-    this.addFloater(this.w / 2, this.h * 0.4, `过关! +${waveGold}🪙 (利息 +${interest})`, '#ffca4b');
+    this.addFloater(this.w / 2, this.h * 0.4, `过关! +${waveGold}🪙 (利息 +${interest})`, '#ffd466');
     this.wave += 1;
     this.rollShop(true);
     this.syncUI();
@@ -862,23 +1145,18 @@ class HexTDGame {
     const rewardDust = 35 + this.map.id * 25;
     this.meta.stardust += rewardDust;
     if (this.map.id + 1 > this.meta.unlockedMap && this.map.id + 1 < MAPS.length) this.meta.unlockedMap = this.map.id + 1;
-    this.saveMeta();
-    sfx.merge();
+    this.saveMeta(); sfx.merge();
 
     $('modal-layer').classList.remove('hidden');
     $('modal-card').innerHTML = `
       <div class="m-kicker">VICTORY · 关卡突破</div>
       <div class="m-title">🎉 通关 ${this.map.name}</div>
-      <div class="m-sub">你用海克斯与克制阵容击溃了 ${this.map.bossName}！<br/>获得局外永久奖励：<strong style="color:#d280ff">+${rewardDust} 星尘 ✨</strong></div>
+      <div class="m-sub">击溃 ${this.map.bossName}！获得 <strong style="color:#e08aff">+${rewardDust} 星尘 ✨</strong><br/>快去【🎰 抽卡】用 Boss 掉落的钻石祈愿 SSR 传说武器！</div>
       <div class="cta-row">
-        <button class="cta-gold" id="btn-share">📤 分享抖音战绩</button>
+        <button class="cta-gold" id="btn-go-gacha">🎰 去抽卡 (💎${this.meta.diamonds})</button>
         <button class="cta-primary" id="btn-next-map">${this.map.id + 1 < MAPS.length ? '挑战下一关' : '再战本关'}</button>
       </div>`;
-    $('btn-share').addEventListener('click', () => {
-      if (!ttAdapter.shareResult(`我用 ${this.hexes.map(h => h.name).join('+')} 通关了海克斯防线 ${this.map.name}！`)) {
-        this.addFloater(this.w / 2, this.h / 2, '已复制战绩分享文案!', '#4cd8ff');
-      }
-    });
+    $('btn-go-gacha').addEventListener('click', () => this.openGachaModal());
     $('btn-next-map').addEventListener('click', () => {
       $('modal-layer').classList.add('hidden'); this.paused = false;
       this.startMap(Math.min(MAPS.length - 1, this.map.id + 1));
@@ -889,14 +1167,13 @@ class HexTDGame {
     this.paused = true;
     const dust = Math.max(8, this.wave * 3);
     this.meta.stardust += dust;
-    this.saveMeta();
-    sfx.hurt();
+    this.saveMeta(); sfx.hurt();
 
     $('modal-layer').classList.remove('hidden');
     $('modal-card').innerHTML = `
       <div class="m-kicker">DEFEAT · 防线失守</div>
       <div class="m-title">止步第 ${this.wave} 波</div>
-      <div class="m-sub">获得 <strong style="color:#d280ff">+${dust} 星尘 ✨</strong>（可用于升级永久天赋）</div>
+      <div class="m-sub">获得 <strong style="color:#e08aff">+${dust} 星尘 ✨</strong>（提示：多搭配冰火融化/火雷超载击退更易过关！）</div>
       <div class="cta-row">
         ${!this.revivedThisRun ? '<button class="cta-gold" id="btn-revive">🎬 激励复活 (+10血清屏)</button>' : ''}
         <button class="cta-primary" id="btn-retry">重开本关</button>
@@ -908,7 +1185,7 @@ class HexTDGame {
           this.revivedThisRun = true; this.hp = 10;
           this.enemies = this.enemies.filter(e => e.isBoss);
           $('modal-layer').classList.add('hidden'); this.paused = false;
-          this.addFloater(this.w / 2, this.h / 2, '✨ 激励复活成功!', '#ffca4b');
+          this.addFloater(this.w / 2, this.h / 2, '✨ 激励复活成功!', '#ffd466');
           this.syncUI();
         });
       });
@@ -923,7 +1200,7 @@ class HexTDGame {
     this.paused = true;
     $('modal-layer').classList.remove('hidden');
     $('modal-card').innerHTML = `
-      <div class="m-kicker">CAMPAIGN · 关卡与怪物图鉴</div>
+      <div class="m-kicker">CAMPAIGN · 关卡选择</div>
       <div class="m-title">选择战区</div>
       <div class="list-stack">
         ${MAPS.map(m => {
@@ -934,7 +1211,7 @@ class HexTDGame {
           </div>`;
         }).join('')}
       </div>
-      <div class="cta-row"><button class="cta-ghost" id="btn-m-close">返回战斗</button></div>`;
+      <div class="cta-row"><button class="cta-ghost" style="flex:1" id="btn-m-close">返回战场</button></div>`;
     $('btn-m-close').addEventListener('click', () => { $('modal-layer').classList.add('hidden'); this.paused = false; });
     $('modal-card').querySelectorAll('[data-map]').forEach(b => {
       b.addEventListener('click', () => { $('modal-layer').classList.add('hidden'); this.paused = false; this.startMap(Number(b.dataset.map)); });
@@ -954,12 +1231,12 @@ class HexTDGame {
             const cost = t.baseCost + lv * 15;
             const maxed = lv >= t.maxLv;
             return `<div class="row-card">
-              <div><strong>${t.name} <span style="color:#ffca4b">Lv.${lv}/${t.maxLv}</span></strong><small>${t.desc}</small></div>
+              <div><strong>${t.name} <span style="color:#ffd466">Lv.${lv}/${t.maxLv}</span></strong><small>${t.desc}</small></div>
               <button data-tal="${t.id}" ${maxed || this.meta.stardust < cost ? 'disabled' : ''}>${maxed ? '已满级' : `✨ ${cost}`}</button>
             </div>`;
           }).join('')}
         </div>
-        <div class="cta-row"><button class="cta-ghost" id="btn-t-close">返回战斗</button></div>`;
+        <div class="cta-row"><button class="cta-ghost" style="flex:1" id="btn-t-close">返回战场</button></div>`;
       $('btn-t-close').addEventListener('click', () => { $('modal-layer').classList.add('hidden'); this.paused = false; this.syncUI(); });
       $('modal-card').querySelectorAll('[data-tal]').forEach(b => {
         b.addEventListener('click', () => {
@@ -989,13 +1266,12 @@ class HexTDGame {
     this.floaters.push({ x, y, text, color, life: 0.95, maxLife: 0.95 });
   }
 
-  render() {
-    renderArena(ctx, this);
-  }
+  render() { renderArena(ctx, this); }
 
   syncHUDFast() {
     $('hud-hp').textContent = String(this.hp);
     $('hud-gold').textContent = String(this.gold);
+    $('hud-diamonds').textContent = String(this.meta.diamonds);
     $('hud-interest').textContent = `+${Math.min(12, Math.floor(this.gold * this.mods.interestRate))}`;
     if (this.boss) $('boss-fill').style.width = `${clamp((this.boss.hp / this.boss.maxHp) * 100, 0, 100)}%`;
   }
@@ -1013,7 +1289,7 @@ class HexTDGame {
     $('syn-row').innerHTML = Object.values(SYNERGIES).map(s => {
       const c = syns[s.id];
       const cls = c >= 4 ? 't2' : (c >= 2 ? 't1' : '');
-      return `<div class="syn-tag ${cls}" title="${s.t2} | ${s.t4}">${s.icon}${s.name} ${c}/4</div>`;
+      return `<div class="syn-tag ${cls}" title="${s.t2} | ${s.t4}">${s.icon}${c}/4</div>`;
     }).join('');
 
     $('hex-row').innerHTML = this.hexes.map(h =>
@@ -1024,7 +1300,8 @@ class HexTDGame {
       const def = getTowerDef(slot.defId);
       const syn = SYNERGIES[def.synergy];
       const canMerge = !slot.sold && this.towers.some(t => t.defId === def.id && t.star === 1);
-      return `<div class="shop-card ${slot.sold ? 'sold' : ''} ${this.selectedShopIdx === i ? 'selected' : ''} ${canMerge ? 'can-merge' : ''}" data-s="${i}">
+      return `<div class="shop-card ${def.rarity === 'SSR' ? 'ssr' : ''} ${slot.sold ? 'sold' : ''} ${this.selectedShopIdx === i ? 'selected' : ''} ${canMerge ? 'can-merge' : ''}" data-s="${i}">
+        ${def.rarity === 'SSR' ? '<span class="ssr-pill">SSR</span>' : ''}
         ${canMerge ? '<span class="merge-pill">合 ★2</span>' : ''}
         <div class="sc-icon">${def.icon}</div>
         <div class="sc-name">${def.name}</div>
@@ -1045,8 +1322,8 @@ class HexTDGame {
       pop.classList.remove('hidden');
       pop.innerHTML = `
         <div class="tp-info">
-          <strong>${def.icon} ${def.name} ${'★'.repeat(selTw.star)} · <span style="color:#ffca4b">${def.counterTag}</span></strong>
-          <span>攻 ${st.atk} · 速 ${st.rate.toFixed(2)}/s · 累计伤 ${Math.round(selTw.totalDmg)}</span>
+          <strong>${def.icon} ${def.name} ${'★'.repeat(selTw.star)} ${st.cardRank > 0 ? `<span style="color:#ffd466">阶+${st.cardRank}</span>` : ''}</strong>
+          <span>${def.counterTag} · 攻 ${st.atk} · 速 ${st.rate.toFixed(2)}/s · 伤 ${Math.round(selTw.totalDmg)}</span>
         </div>
         <div class="tp-btns">
           <button class="sell" id="btn-sell-tw">出售 +${refund}🪙</button>
@@ -1088,6 +1365,9 @@ class HexTDGame {
     $('btn-wave').addEventListener('click', () => this.startWave());
     $('btn-menu').addEventListener('click', () => this.openMapModal());
     $('btn-talents').addEventListener('click', () => this.openTalentModal());
+    $('btn-codex').addEventListener('click', () => { sfx.click(); this.openCodexModal('weapons'); });
+    $('btn-gacha').addEventListener('click', () => { sfx.click(); this.openGachaModal(); });
+    $('btn-gacha-top').addEventListener('click', () => { sfx.click(); this.openGachaModal(); });
 
     $('btn-speed').addEventListener('click', () => {
       this.speed = this.speed === 1 ? 2 : (this.speed === 2 ? 3 : 1);
