@@ -287,12 +287,44 @@ function drawTower(ctx, g, tw) {
     ctx.fillStyle = '#ff5722'; ctx.shadowColor = '#ffd466'; ctx.shadowBlur = 14;
     ctx.beginPath(); ctx.arc(0, 0, 6.5, 0, Math.PI * 2); ctx.fill();
   } else if (def.kind === 'raiden') {
-    // SSR 雷神审判塔：悬浮紫金雷鼓环 + 闪电圣印
     ctx.rotate(-g.time * 2.2);
     ctx.strokeStyle = '#e08aff'; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.arc(0, 0, 11, 0, Math.PI * 2); ctx.stroke();
     ctx.fillStyle = '#ffe055'; ctx.shadowColor = '#e08aff'; ctx.shadowBlur = 14;
     ctx.beginPath(); ctx.moveTo(2, -8); ctx.lineTo(-4, 1); ctx.lineTo(1, 1); ctx.lineTo(-2, 8); ctx.lineTo(5, -1); ctx.lineTo(0, -1); ctx.closePath(); ctx.fill();
+  } else if (def.kind === 'zero') {
+    // SSR 绝对零度核：双层反向旋转冰棱星
+    ctx.rotate(g.time * 2.5);
+    ctx.strokeStyle = '#8ef5ff'; ctx.lineWidth = 2;
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 3;
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a) * 12, Math.sin(a) * 12); ctx.stroke();
+    }
+    ctx.fillStyle = '#e6fdff'; ctx.shadowColor = '#5ce6ff'; ctx.shadowBlur = 14;
+    ctx.beginPath(); ctx.arc(0, 0, 5.5, 0, Math.PI * 2); ctx.fill();
+  } else if (def.kind === 'dragon') {
+    // SSR 灭世毒龙巢：龙首双角 + 翠绿毒炎核
+    ctx.fillStyle = '#154d2e'; ctx.strokeStyle = '#52f09a'; ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.moveTo(14, 0); ctx.lineTo(-4, -9); ctx.lineTo(-8, -4); ctx.lineTo(-8, 4); ctx.lineTo(-4, 9); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#b4ff75'; ctx.shadowColor = '#52f09a'; ctx.shadowBlur = 12;
+    ctx.beginPath(); ctx.arc(3, 0, 4, 0, Math.PI * 2); ctx.fill();
+  } else if (def.kind === 'solaris') {
+    // SSR 烈日裁决塔：炽金太阳光轮
+    ctx.rotate(g.time * 1.5);
+    ctx.fillStyle = '#ffd466'; ctx.shadowColor = '#ff8b42'; ctx.shadowBlur = 16;
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4;
+      ctx.beginPath(); ctx.moveTo(Math.cos(a) * 6, Math.sin(a) * 6); ctx.lineTo(Math.cos(a) * 13, Math.sin(a) * 13); ctx.strokeStyle = '#ffd466'; ctx.lineWidth = 2; ctx.stroke();
+    }
+    ctx.beginPath(); ctx.arc(0, 0, 6.5, 0, Math.PI * 2); ctx.fill();
+  } else if (def.kind === 'chrono') {
+    // SSR 量子时空炮：时空旋涡双椭圆环
+    ctx.rotate(-g.time * 2.8);
+    ctx.strokeStyle = '#5ce6ff'; ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.ellipse(0, 0, 12, 5, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = '#e08aff';
+    ctx.beginPath(); ctx.ellipse(0, 0, 12, 5, Math.PI / 2, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(0, 0, 4, 0, Math.PI * 2); ctx.fill();
   }
   ctx.restore();
 
@@ -371,6 +403,52 @@ function drawMonster(ctx, g, e) {
     ctx.fillStyle = '#144432'; ctx.strokeStyle = '#48f29e'; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.arc(0, 0, e.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     ctx.fillStyle = '#a4ffd0'; ctx.fillRect(-2.2, -6.5, 4.4, 13); ctx.fillRect(-6.5, -2.2, 13, 4.4);
+  } else if (e.kind === 'arcane_orb') {
+    // 奥术魔免灵：悬浮旋转法环水晶球
+    ctx.strokeStyle = '#c9a6ff'; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.ellipse(0, 0, e.r + 3, e.r * 0.5, g.time * 2, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = '#5e35b1'; ctx.beginPath(); ctx.arc(0, 0, e.r * 0.85, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(-3, -3, 2.5, 0, Math.PI * 2); ctx.fill();
+  } else if (e.kind === 'bomber') {
+    // 自爆炎魔：闪烁红色引信爆弹怪
+    const blink = Math.sin(g.time * 16) > 0;
+    ctx.fillStyle = blink ? '#ff3b30' : '#7a1612'; ctx.strokeStyle = '#ffd466'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(0, 0, e.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#ffd466'; ctx.beginPath(); ctx.arc(0, -e.r - 2, 3, 0, Math.PI * 2); ctx.fill();
+  } else if (e.kind === 'drummer') {
+    // 战鼓督军：外围橙金加速战鼓光环
+    ctx.strokeStyle = 'rgba(255, 174, 66, 0.45)'; ctx.lineWidth = 1.5; ctx.setLineDash([4, 4]);
+    ctx.beginPath(); ctx.arc(0, 0, g.cell * 1.6, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = '#703c12'; ctx.strokeStyle = '#ffae42'; ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.arc(0, 0, e.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#ffd466'; ctx.fillRect(-5, -4, 10, 8);
+  } else if (e.kind === 'frost_beast') {
+    // 冰霜抗性兽：冰蓝尖角巨兽
+    ctx.fillStyle = '#1b4f72'; ctx.strokeStyle = '#8ef5ff'; ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.roundRect(-e.r, -e.r * 0.85, e.r * 2, e.r * 1.7, 6); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#d6fcff'; ctx.beginPath(); ctx.moveTo(-7, -e.r); ctx.lineTo(-11, -e.r - 6); ctx.lineTo(-3, -e.r); ctx.moveTo(7, -e.r); ctx.lineTo(11, -e.r - 6); ctx.lineTo(3, -e.r); ctx.fill();
+  } else if (e.kind === 'rod_beetle') {
+    // 避雷针甲虫：铜金硬壳 + 背部避雷针尖刺
+    ctx.fillStyle = '#4f3e14'; ctx.strokeStyle = '#ffe055'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.ellipse(0, 0, e.r * 1.05, e.r * 0.85, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = '#fff5aa'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -e.r - 7); ctx.stroke();
+  } else if (e.kind === 'blink_bat') {
+    // 深渊闪烁蝠：锯齿蝠翼
+    const f = Math.abs(wobble) * 7;
+    ctx.fillStyle = '#7b1fa2'; ctx.strokeStyle = '#f08cff'; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(0, -4); ctx.lineTo(-e.r - 4, -6 + f); ctx.lineTo(-5, 6); ctx.lineTo(0, 3); ctx.lineTo(5, 6); ctx.lineTo(e.r + 4, -6 + f); ctx.closePath(); ctx.fill(); ctx.stroke();
+  } else if (e.kind === 'goblin') {
+    // 黄金宝藏哥布林：耀眼金袋 + 皇冠闪光！
+    ctx.fillStyle = '#ffd466'; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(0, 0, e.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#7a4500'; ctx.font = 'bold 11px monospace'; ctx.textAlign = 'center'; ctx.fillText('$', 0, 4);
+  } else if (e.kind === 'twin_titan') {
+    // 双生泰坦：巨型双核心重甲
+    ctx.fillStyle = '#5c1836'; ctx.strokeStyle = '#ff85b3'; ctx.lineWidth = 2.6;
+    ctx.beginPath(); ctx.roundRect(-e.r, -e.r * 0.85, e.r * 2, e.r * 1.7, 7); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#54a0ff'; ctx.beginPath(); ctx.arc(-6, -2, 4, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#e5a988'; ctx.beginPath(); ctx.arc(6, -2, 4, 0, Math.PI * 2); ctx.fill();
   } else if (e.isBoss) {
     ctx.fillStyle = e.kind === 'boss_frost' ? '#163c5e' : (e.kind === 'boss_void' ? '#2c1247' : '#571915');
     ctx.strokeStyle = '#ffd466'; ctx.lineWidth = 3;
@@ -452,6 +530,18 @@ function drawBeam(ctx, b) {
       ctx.strokeStyle = '#ffd466'; ctx.lineWidth = 1.4;
       ctx.beginPath(); ctx.arc(b.x1 + (b.x2 - b.x1) * t, b.y1 + (b.y2 - b.y1) * t, 7 * (1.2 - a * 0.5), 0, Math.PI * 2); ctx.stroke();
     }
+  } else if (b.kind === 'solaris') {
+    // SSR 烈日裁决塔：炽金太阳光矛
+    ctx.strokeStyle = '#ff8b42'; ctx.shadowColor = '#ffd466'; ctx.shadowBlur = 16; ctx.lineWidth = 5 * a;
+    ctx.beginPath(); ctx.moveTo(b.x1, b.y1); ctx.lineTo(b.x2, b.y2); ctx.stroke();
+    ctx.strokeStyle = '#fff9d6'; ctx.lineWidth = 2.2 * a;
+    ctx.beginPath(); ctx.moveTo(b.x1, b.y1); ctx.lineTo(b.x2, b.y2); ctx.stroke();
+  } else if (b.kind === 'dragon') {
+    // SSR 灭世毒龙吐息波
+    ctx.strokeStyle = '#52f09a'; ctx.shadowColor = '#52f09a'; ctx.shadowBlur = 16; ctx.lineWidth = 9 * a;
+    ctx.beginPath(); ctx.moveTo(b.x1, b.y1); ctx.lineTo(b.x2, b.y2); ctx.stroke();
+    ctx.strokeStyle = '#d4ffe6'; ctx.lineWidth = 3 * a;
+    ctx.beginPath(); ctx.moveTo(b.x1, b.y1); ctx.lineTo(b.x2, b.y2); ctx.stroke();
   } else {
     ctx.strokeStyle = b.color; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.moveTo(b.x1, b.y1); ctx.lineTo(b.x2, b.y2); ctx.stroke();
@@ -492,6 +582,12 @@ function drawProjectile(ctx, g, pr) {
     ctx.fillStyle = '#b4ff75'; ctx.strokeStyle = '#1f5e2c'; ctx.lineWidth = 1.2;
     ctx.shadowColor = '#52f09a'; ctx.shadowBlur = 8;
     ctx.beginPath(); ctx.moveTo(8, 0); ctx.lineTo(-6, -5); ctx.lineTo(-3, 0); ctx.lineTo(-6, 5); ctx.closePath(); ctx.fill(); ctx.stroke();
+  } else if (pr.def.kind === 'chrono') {
+    // SSR 量子时空塌缩球
+    ctx.translate(pr.x, pr.y); ctx.rotate(g.time * 12);
+    ctx.strokeStyle = '#e08aff'; ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.arc(0, 0, 8, 0, Math.PI * 1.5); ctx.stroke();
+    ctx.fillStyle = '#5ce6ff'; ctx.beginPath(); ctx.arc(0, 0, 4.5, 0, Math.PI * 2); ctx.fill();
   } else if (pr.isSpark) {
     // 雷+毒【激化蔓生】追踪毒电弹
     ctx.translate(pr.x, pr.y);
