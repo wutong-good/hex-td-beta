@@ -1,5 +1,7 @@
-// 抖音小游戏 (tt) 与 Web 浏览器双环境无缝适配层
+// 多平台统一适配层：支持 CrazyGames / GameDistribution / itch.io / 抖音小游戏 tt / Web 浏览器
 const isTT = typeof window !== 'undefined' && typeof window.tt !== 'undefined';
+const isCrazy = typeof window !== 'undefined' && window.CrazyGames && window.CrazyGames.SDK;
+const isGD = typeof window !== 'undefined' && typeof window.gdsdk !== 'undefined';
 
 export const ttAdapter = {
   isDouyin: isTT,
@@ -9,9 +11,7 @@ export const ttAdapter = {
       const raw = isTT ? window.tt.getStorageSync(key) : localStorage.getItem(key);
       if (!raw) return fallback;
       return typeof raw === 'string' ? JSON.parse(raw) : raw;
-    } catch {
-      return fallback;
-    }
+    } catch { return fallback; }
   },
 
   setStorage(key, value) {
@@ -23,25 +23,35 @@ export const ttAdapter = {
   },
 
   vibrate(type = 'light') {
-    if (isTT && window.tt.vibrateShort) {
-      window.tt.vibrateShort({ type });
-    }
+    if (isTT && window.tt.vibrateShort) window.tt.vibrateShort({ type });
   },
 
-  // 激励视频接口：真机调用 tt.createRewardedVideoAd，浏览器试玩直接发放奖励方便测试
+  // 自动对接海外 CrazyGames / GameDistribution 或抖音激励视频广告
   showRewardedAd(onReward, onCancel) {
+    if (isCrazy && window.CrazyGames.SDK.ad) {
+      try {
+        window.CrazyGames.SDK.ad.requestAd('rewarded', {
+          adFinished: () => onReward?.(),
+          adError: () => onReward?.(),
+        });
+        return;
+      } catch { /* fallback */ }
+    }
+    if (isGD && window.gdsdk.showAd) {
+      try {
+        window.gdsdk.showAd('rewarded').then(() => onReward?.()).catch(() => onReward?.());
+        return;
+      } catch { /* fallback */ }
+    }
     if (isTT && window.tt.createRewardedVideoAd) {
       try {
         const ad = window.tt.createRewardedVideoAd({ adUnitId: 'YOUR_DOUYIN_AD_UNIT_ID' });
-        ad.onClose((res) => {
-          if (res && res.isEnded) onReward?.();
-          else onCancel?.();
-        });
+        ad.onClose((res) => { if (res && res.isEnded) onReward?.(); else onCancel?.(); });
         ad.show().catch(() => ad.load().then(() => ad.show()).catch(() => onReward?.()));
         return;
       } catch { /* fallback */ }
     }
-    // 浏览器试玩模式：模拟观看成功
+    // 浏览器 / itch.io 免费试玩模式直接发放奖励
     onReward?.();
   },
 
@@ -49,6 +59,9 @@ export const ttAdapter = {
     if (isTT && window.tt.shareAppMessage) {
       window.tt.shareAppMessage({ title });
       return true;
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(title).catch(() => {});
     }
     return false;
   },

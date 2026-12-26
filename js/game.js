@@ -1,5 +1,6 @@
 // 《元素海克斯防线 v1.0》核心引擎：6大原神元素反应 + 10把个性武器(含SSR) + Boss掉钻抽卡 + 武器/怪物图鉴
 import { COLS, ROWS, MAPS, SYNERGIES, REACTIONS, TOWERS, MONSTER_ARCHETYPES, HEX_AUGMENTS, META_TALENTS, getTowerDef } from './data.js';
+import { isEN, toggleLang, tx, EN_MAPS, EN_SYNERGIES, EN_REACTIONS, EN_TOWERS, EN_MONSTERS, EN_HEX, EN_TALENTS } from './i18n.js';
 import { renderArena } from './renderer.js';
 import { ttAdapter } from './tt-adapter.js';
 import { sfx } from './audio.js';
@@ -316,27 +317,30 @@ class HexTDGame {
     const rerollsLeft = [1 + this.meta.talents.hex_reroll, 1 + this.meta.talents.hex_reroll, 1 + this.meta.talents.hex_reroll];
 
     const render = () => {
-      const tierLabel = { silver: '银色强化', gold: '金色强化', prismatic: '🌈 棱彩终极强化' };
+      const en = isEN();
+      const tierLabel = en
+        ? { silver: tx('tierSilver'), gold: tx('tierGold'), prismatic: tx('tierPrismatic') }
+        : { silver: '银色强化', gold: '金色强化', prismatic: '🌈 棱彩终极强化' };
       $('modal-layer').classList.remove('hidden');
       $('modal-card').innerHTML = `
-        <div class="m-kicker">HEXTECH AUGMENT · 第 ${stageNum}/3 次海克斯</div>
-        <div class="m-title">选择你的阵容方向</div>
-        <div class="m-sub">搭配 6 大元素反应突破高难 Boss · 每张卡可单独重随</div>
+        <div class="m-kicker">${en ? tx('hexKicker', stageNum) : `HEXTECH AUGMENT · 第 ${stageNum}/3 次海克斯`}</div>
+        <div class="m-title">${en ? tx('hexTitle') : '选择你的阵容方向'}</div>
+        <div class="m-sub">${en ? tx('hexSub') : '搭配 6 大元素反应突破高难 Boss · 每张卡可单独重随'}</div>
         <div class="hex-list">
           ${choices.map((h, i) => `
             <div class="hex-choice ${h.tier}" data-pick="${i}">
               <div class="hc-icon">${h.icon}</div>
               <div class="hc-body">
                 <div class="hc-tier">${tierLabel[h.tier]}</div>
-                <div class="hc-name">${h.name}</div>
-                <div class="hc-desc">${h.desc}</div>
+                <div class="hc-name">${en ? (EN_HEX[h.id]?.name || h.name) : h.name}</div>
+                <div class="hc-desc">${en ? (EN_HEX[h.id]?.desc || h.desc) : h.desc}</div>
               </div>
               <button class="hex-reroll-btn" data-rr="${i}" ${rerollsLeft[i] <= 0 ? 'disabled' : ''}>🎲 ${rerollsLeft[i]}</button>
             </div>
           `).join('')}
         </div>
         <div class="cta-row">
-          <button class="cta-gold" id="btn-ad-reroll">🎬 激励视频：全刷 3 张海克斯</button>
+          <button class="cta-gold" id="btn-ad-reroll">${en ? tx('hexAdReroll') : '🎬 激励视频：全刷 3 张海克斯'}</button>
         </div>`;
 
       $('modal-card').querySelectorAll('[data-rr]').forEach(btn => {
@@ -413,20 +417,21 @@ class HexTDGame {
   openGachaModal(lastResults = null) {
     this.paused = true;
     $('modal-layer').classList.remove('hidden');
+    const en = isEN();
     const pityLeft = Math.max(1, 10 - this.meta.pityCount);
     const totalSSR = TOWERS.filter(t => t.rarity === 'SSR').length;
 
     $('modal-card').innerHTML = `
-      <div class="m-kicker">STARLIGHT WISH · SSR 收集 ${this.meta.unlockedSSR.length}/${totalSSR}</div>
-      <div class="m-title">🎰 星辉武器祈愿 · 💎 ${this.meta.diamonds}</div>
-      <div class="m-sub">Boss & 宝藏哥布林爆钻石 · 重复卡永久突破 <strong style="color:#ffd466">+15%伤</strong><br/>SSR 概率 16% · 距必出 <strong style="color:#ffd466">SSR 限定武器</strong> 还差 <strong>${pityLeft}</strong> 抽</div>
+      <div class="m-kicker">${en ? tx('gachaKicker', this.meta.unlockedSSR.length, totalSSR) : `STARLIGHT WISH · SSR 收集 ${this.meta.unlockedSSR.length}/${totalSSR}`}</div>
+      <div class="m-title">${en ? tx('gachaTitle', this.meta.diamonds) : `🎰 星辉武器祈愿 · 💎 ${this.meta.diamonds}`}</div>
+      <div class="m-sub">${en ? tx('gachaSub', pityLeft) : `Boss & 宝藏哥布林爆钻石 · 重复卡永久突破 <strong style="color:#ffd466">+15%伤</strong><br/>SSR 概率 16% · 距必出 <strong style="color:#ffd466">SSR 限定武器</strong> 还差 <strong>${pityLeft}</strong> 抽`}</div>
       ${lastResults ? `
         <div class="gacha-results">
           ${lastResults.map(r => `
             <div class="gacha-card ${r.def.rarity.toLowerCase()}">
               <div style="font-size:24px">${r.def.icon}</div>
-              <div style="font-size:10.5px;font-weight:900;color:${r.def.rarity === 'SSR' ? '#ffd466' : '#fff'}">${r.def.rarity}·${r.def.name}</div>
-              <div style="font-size:9.5px;color:#52f09a;margin-top:2px">${r.isNew ? '✨ 解锁入池!' : `阶+${r.rank} (+${r.rank * 15}%)`}</div>
+              <div style="font-size:10.5px;font-weight:900;color:${r.def.rarity === 'SSR' ? '#ffd466' : '#fff'}">${r.def.rarity}·${en ? (EN_TOWERS[r.def.id]?.name || r.def.name) : r.def.name}</div>
+              <div style="font-size:9.5px;color:#52f09a;margin-top:2px">${r.isNew ? (en ? tx('newPool') : '✨ 解锁入池!') : (en ? tx('rankUp', r.rank) : `阶+${r.rank} (+${r.rank * 15}%)`)}</div>
             </div>
           `).join('')}
         </div>
@@ -435,20 +440,20 @@ class HexTDGame {
           ${TOWERS.filter(t => t.rarity === 'SSR').map(t => {
             const owned = this.meta.unlockedSSR.includes(t.id);
             return `<div class="row-card ssr">
-              <div><strong>${t.icon} [SSR] ${t.name} ${owned ? '✅已解锁' : '🔒限定'}</strong><small>${t.desc}</small></div>
+              <div><strong>${t.icon} [SSR] ${en ? (EN_TOWERS[t.id]?.name || t.name) : t.name} ${owned ? (en ? tx('unlocked') : '✅已解锁') : (en ? tx('lockedGacha') : '🔒限定')}</strong><small>${en ? (EN_TOWERS[t.id]?.desc || t.desc) : t.desc}</small></div>
             </div>`;
           }).join('')}
         </div>
       `}
       <div class="sticky-footer">
         <div class="cta-row" style="margin-top:0">
-          <button class="cta-gold" id="btn-pull-1" ${this.meta.diamonds < 30 ? 'disabled' : ''}>单抽 💎30</button>
-          <button class="cta-gold" id="btn-pull-5" ${this.meta.diamonds < 140 ? 'disabled' : ''}>五连 💎140</button>
-          <button class="cta-primary" id="btn-pull-10" ${this.meta.diamonds < 260 ? 'disabled' : ''}>十连 💎260</button>
+          <button class="cta-gold" id="btn-pull-1" ${this.meta.diamonds < 30 ? 'disabled' : ''}>${en ? tx('pull1') : '单抽 💎30'}</button>
+          <button class="cta-gold" id="btn-pull-5" ${this.meta.diamonds < 140 ? 'disabled' : ''}>${en ? tx('pull5') : '五连 💎140'}</button>
+          <button class="cta-primary" id="btn-pull-10" ${this.meta.diamonds < 260 ? 'disabled' : ''}>${en ? tx('pull10') : '十连 💎260'}</button>
         </div>
         <div class="cta-row" style="margin-top:6px">
-          <button class="cta-gold" id="btn-ad-dia">🎬 激励领 💎25</button>
-          <button class="cta-ghost" id="btn-g-close">返回战场</button>
+          <button class="cta-gold" id="btn-ad-dia">${en ? tx('adDia') : '🎬 激励领 💎25'}</button>
+          <button class="cta-ghost" id="btn-g-close">${en ? tx('back') : '返回战场'}</button>
         </div>
       </div>`;
 
@@ -469,6 +474,7 @@ class HexTDGame {
     this.paused = true;
     $('modal-layer').classList.remove('hidden');
 
+    const en = isEN();
     let bodyHtml = '';
     if (tab === 'weapons') {
       bodyHtml = `<div class="list-stack">
@@ -476,13 +482,17 @@ class HexTDGame {
           const syn = SYNERGIES[t.synergy];
           const rank = this.meta.cardRanks[t.id] || 0;
           const locked = t.gachaOnly && !this.meta.unlockedSSR.includes(t.id);
+          const tName = en ? (EN_TOWERS[t.id]?.name || t.name) : t.name;
+          const tTag = en ? (EN_TOWERS[t.id]?.tag || t.counterTag) : t.counterTag;
+          const tDesc = en ? (EN_TOWERS[t.id]?.desc || t.desc) : t.desc;
+          const sName = en ? EN_SYNERGIES[t.synergy].name : syn.name;
           return `<div class="row-card ${t.rarity === 'SSR' ? 'ssr' : ''}" style="opacity:${locked ? 0.65 : 1}">
             <div>
-              <strong>${t.icon} [${t.rarity}] ${t.name} <span style="color:${syn.color}">${syn.icon}${syn.name}</span> ${rank > 0 ? `<span style="color:#ffd466">阶+${rank}</span>` : ''}</strong>
-              <small>定位：${t.counterTag} · 攻${t.atk} 速${t.rate} 费${t.cost}🪙</small>
-              <small>${t.desc}</small>
+              <strong>${t.icon} [${t.rarity}] ${tName} <span style="color:${syn.color}">${syn.icon}${sName}</span> ${rank > 0 ? `<span style="color:#ffd466">${en ? `R+${rank}` : `阶+${rank}`}</span>` : ''}</strong>
+              <small>${tTag} · ATK ${t.atk} · SPD ${t.rate} · ${t.cost}🪙</small>
+              <small>${tDesc}</small>
             </div>
-            <span style="font-size:10px;color:${locked ? '#ff8e9e' : '#52f09a'};white-space:nowrap">${locked ? '🔒抽卡解锁' : '已拥有'}</span>
+            <span style="font-size:10px;color:${locked ? '#ff8e9e' : '#52f09a'};white-space:nowrap">${locked ? (en ? tx('lockedGacha') : '🔒抽卡解锁') : (en ? tx('owned') : '已拥有')}</span>
           </div>`;
         }).join('')}
       </div>`;
@@ -491,18 +501,18 @@ class HexTDGame {
         ${Object.values(MONSTER_ARCHETYPES).map(m => `
           <div class="row-card">
             <div>
-              <strong>${m.icon} ${m.name} <span style="color:#b2a8cb;font-size:10px">血${m.hp} ${m.shield ? `盾${m.shield}` : ''} ${m.armor >= 0.3 ? `高甲${Math.round(m.armor * 100)}%` : ''}</span></strong>
-              <small>特性：${m.trait}</small>
-              <small style="color:#ffd466">克制攻略：${m.weak}</small>
+              <strong>${m.icon} ${en ? (EN_MONSTERS[m.kind]?.name || m.name) : m.name} <span style="color:#b2a8cb;font-size:10px">HP ${m.hp} ${m.shield ? `SH ${m.shield}` : ''}</span></strong>
+              <small>${en ? (EN_MONSTERS[m.kind]?.trait || m.trait) : `特性：${m.trait}`}</small>
+              <small style="color:#ffd466">${en ? `Counter: ${EN_MONSTERS[m.kind]?.weak || m.weak}` : `克制攻略：${m.weak}`}</small>
             </div>
           </div>
         `).join('')}
-        ${MAPS.map(mp => `
+        ${MAPS.map((mp, idx) => `
           <div class="row-card ssr">
             <div>
-              <strong>👑 [Boss] ${mp.bossName}（${mp.short}）</strong>
-              <small>${mp.bossDesc}</small>
-              <small style="color:#7ef0ff">击杀必爆：💎 45~65 钻石 + 通关星尘</small>
+              <strong>👑 [Boss] ${en ? EN_MAPS[idx].bossName : mp.bossName} (${en ? EN_MAPS[idx].short : mp.short})</strong>
+              <small>${en ? EN_MAPS[idx].bossDesc : mp.bossDesc}</small>
+              <small style="color:#7ef0ff">${en ? `Drops: 💎 ${mp.diamondDrop} Gems` : `击杀必爆：💎 ${mp.diamondDrop} 钻石`}</small>
             </div>
           </div>
         `).join('')}
@@ -512,8 +522,8 @@ class HexTDGame {
         ${REACTIONS.map(r => `
           <div class="row-card">
             <div>
-              <strong style="color:${r.color}">${r.pair} ＝ 【${r.name}】</strong>
-              <small>${r.desc}</small>
+              <strong style="color:${r.color}">${en ? EN_REACTIONS[r.id].pair : r.pair} ＝ 【${en ? EN_REACTIONS[r.id].name : r.name}】</strong>
+              <small>${en ? EN_REACTIONS[r.id].desc : r.desc}</small>
             </div>
           </div>
         `).join('')}
@@ -521,15 +531,15 @@ class HexTDGame {
     }
 
     $('modal-card').innerHTML = `
-      <div class="m-kicker">ARCANE CODEX · 提瓦特元素防线百科</div>
-      <div class="m-title">📖 战略图鉴大全</div>
+      <div class="m-kicker">${en ? tx('codexKicker') : 'ARCANE CODEX · 元素防线战略百科'}</div>
+      <div class="m-title">${en ? tx('codexTitle') : '📖 战略图鉴大全'}</div>
       <div class="tabs-bar">
-        <button class="tab-pill ${tab === 'weapons' ? 'active' : ''}" data-ct="weapons">⚔ 武器(${TOWERS.length})</button>
-        <button class="tab-pill ${tab === 'monsters' ? 'active' : ''}" data-ct="monsters">👾 怪物(${Object.keys(MONSTER_ARCHETYPES).length + MAPS.length})</button>
-        <button class="tab-pill ${tab === 'reactions' ? 'active' : ''}" data-ct="reactions">✨ 6大反应</button>
+        <button class="tab-pill ${tab === 'weapons' ? 'active' : ''}" data-ct="weapons">${en ? tx('tabWeapons', TOWERS.length) : `⚔ 武器(${TOWERS.length})`}</button>
+        <button class="tab-pill ${tab === 'monsters' ? 'active' : ''}" data-ct="monsters">${en ? tx('tabMonsters', Object.keys(MONSTER_ARCHETYPES).length + MAPS.length) : `👾 怪物(${Object.keys(MONSTER_ARCHETYPES).length + MAPS.length})`}</button>
+        <button class="tab-pill ${tab === 'reactions' ? 'active' : ''}" data-ct="reactions">${en ? tx('tabReactions') : '✨ 6大反应'}</button>
       </div>
       ${bodyHtml}
-      <div class="sticky-footer"><div class="cta-row" style="margin-top:0"><button class="cta-ghost" style="flex:1" id="btn-c-close">返回战场</button></div></div>`;
+      <div class="sticky-footer"><div class="cta-row" style="margin-top:0"><button class="cta-ghost" style="flex:1" id="btn-c-close">${en ? tx('back') : '返回战场'}</button></div></div>`;
 
     $('modal-card').querySelectorAll('[data-ct]').forEach(b => {
       b.addEventListener('click', () => { sfx.click(); this.openCodexModal(b.dataset.ct); });
@@ -1471,39 +1481,49 @@ class HexTDGame {
   }
 
   syncUI() {
-    $('hud-map').textContent = this.map.short;
+    const en = isEN();
+    document.title = en ? tx('title') : '元素海克斯防线 · v1.3 正式版';
+    $('btn-lang').textContent = en ? '中' : 'EN';
+    $('hud-map').textContent = en ? EN_MAPS[this.map.id].short : this.map.short;
+    $('hud-wave-lbl').textContent = en ? 'W' : '波';
     $('hud-wave').textContent = `${this.wave}/${this.maxWaves}`;
     $('hud-stardust').textContent = String(this.meta.stardust);
-    $('reroll-cost').textContent = `${this.mods.rerollCost}🪙`;
-    $('btn-wave').textContent = this.inWave ? `⚔ 第${this.wave}波` : `⚔ 开第${this.wave}波`;
+    $('btn-codex').textContent = en ? tx('codex') : '📖图鉴';
+    $('btn-gacha').textContent = en ? tx('gacha') : '🎰抽卡';
+    $('place-hint').textContent = en ? tx('placeHint') : '点击发光奥术石台部署防御塔（或点已建塔查看/出售）';
+    $('btn-reroll').innerHTML = `${en ? tx('reroll') : '🔄 D牌'} <span id="reroll-cost">${this.mods.rerollCost}🪙</span>`;
+    $('btn-wave').textContent = this.inWave ? (en ? tx('inWave', this.wave) : `⚔ 第${this.wave}波`) : (en ? tx('startWave', this.wave) : `⚔ 开第${this.wave}波`);
     $('btn-wave').disabled = this.inWave;
     $('btn-ad-gold').disabled = this.adGoldUses <= 0;
-    $('btn-ad-gold').textContent = this.adGoldUses > 0 ? `🎬+15🪙(${this.adGoldUses})` : '军费已领';
+    $('btn-ad-gold').textContent = this.adGoldUses > 0 ? `🎬+15🪙(${this.adGoldUses})` : (en ? tx('adGoldDone') : '军费已领');
     $('btn-ad-ssr').disabled = this.adSsrUsed;
-    $('btn-ad-ssr').textContent = this.adSsrUsed ? '已召唤SSR' : '🎬试用SSR';
+    $('btn-ad-ssr').textContent = this.adSsrUsed ? (en ? tx('adSsrDone') : '已召唤SSR') : (en ? tx('adSsr') : '🎬试用SSR');
     $('place-hint').classList.toggle('hidden', this.selectedShopIdx === null);
 
     const syns = this.getSynergyCounts();
     $('syn-row').innerHTML = Object.values(SYNERGIES).map(s => {
       const c = syns[s.id];
       const cls = c >= 4 ? 't2' : (c >= 2 ? 't1' : '');
-      return `<div class="syn-tag ${cls}" title="${s.t2} | ${s.t4}">${s.icon}${c}/4</div>`;
+      const tip = en ? `${EN_SYNERGIES[s.id].t2} | ${EN_SYNERGIES[s.id].t4}` : `${s.t2} | ${s.t4}`;
+      return `<div class="syn-tag ${cls}" title="${tip}">${s.icon}${c}/4</div>`;
     }).join('');
 
     $('hex-row').innerHTML = this.hexes.map(h =>
-      `<div class="hex-dot ${h.tier}" title="${h.name}：${h.desc}">${h.icon}</div>`
+      `<div class="hex-dot ${h.tier}" title="${en ? EN_HEX[h.id].name : h.name}：${en ? EN_HEX[h.id].desc : h.desc}">${h.icon}</div>`
     ).join('');
 
     $('shop-grid').innerHTML = this.shop.map((slot, i) => {
       const def = getTowerDef(slot.defId);
       const syn = SYNERGIES[def.synergy];
       const canMerge = !slot.sold && this.towers.some(t => t.defId === def.id && t.star === 1);
+      const tName = en ? (EN_TOWERS[def.id]?.name || def.name) : def.name;
+      const tTag = en ? (EN_TOWERS[def.id]?.tag || def.counterTag) : def.counterTag;
       return `<div class="shop-card ${def.rarity === 'SSR' ? 'ssr' : ''} ${slot.sold ? 'sold' : ''} ${this.selectedShopIdx === i ? 'selected' : ''} ${canMerge ? 'can-merge' : ''}" data-s="${i}">
         ${def.rarity === 'SSR' ? '<span class="ssr-pill">SSR</span>' : ''}
-        ${canMerge ? '<span class="merge-pill">合 ★2</span>' : ''}
+        ${canMerge ? `<span class="merge-pill">${en ? tx('mergePill') : '合 ★2'}</span>` : ''}
         <div class="sc-icon">${def.icon}</div>
-        <div class="sc-name">${def.name}</div>
-        <div class="sc-tag" style="color:${syn.color}">${def.counterTag}</div>
+        <div class="sc-name">${tName}</div>
+        <div class="sc-tag" style="color:${syn.color}">${tTag}</div>
         <div class="sc-cost">🪙 ${def.cost}</div>
       </div>`;
     }).join('');
@@ -1602,6 +1622,11 @@ class HexTDGame {
     $('btn-gacha').addEventListener('click', () => { sfx.click(); this.openGachaModal(); });
     $('btn-gacha-top').addEventListener('click', () => { sfx.click(); this.openGachaModal(); });
 
+    $('btn-lang').addEventListener('click', () => {
+      toggleLang();
+      sfx.click();
+      this.syncUI();
+    });
     $('btn-speed').addEventListener('click', () => {
       this.speed = this.speed === 1 ? 2 : (this.speed === 2 ? 3 : 1);
       $('btn-speed').textContent = `${this.speed}×`;
